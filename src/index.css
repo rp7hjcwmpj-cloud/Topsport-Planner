@@ -1,0 +1,63 @@
+/* Tailwind utilities only — geen globale preflight/reset, zodat de rest van
+   de app (die volledig met inline styles is gebouwd) ongewijzigd blijft. */
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+
+/* Scoped reset, alleen binnen PTAcheck, zodat de Tailwind-utilityklassen
+   (die uitgaan van box-sizing: border-box en gereset marges) er weer
+   hetzelfde uitzien als in de oorspronkelijke PTAcheck-app. */
+.ptacheck-root,
+.ptacheck-root *,
+.ptacheck-root *::before,
+.ptacheck-root *::after {
+  box-sizing: border-box;
+}
+.ptacheck-root {
+  margin: 0;
+}
+.ptacheck-root h1,
+.ptacheck-root h2,
+.ptacheck-root h3,
+.ptacheck-root h4,
+.ptacheck-root p,
+.ptacheck-root figure,
+.ptacheck-root blockquote,
+.ptacheck-root dl,
+.ptacheck-root dd {
+  margin: 0;
+}
+.ptacheck-root ul,
+.ptacheck-root ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ptacheck-root button {
+  font-family: inherit;
+  font-size: 100%;
+  line-height: inherit;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+.ptacheck-root input,
+.ptacheck-root textarea,
+.ptacheck-root select {
+  font-family: inherit;
+  font-size: 100%;
+  line-height: inherit;
+  color: inherit;
+}
+.ptacheck-root img,
+.ptacheck-root svg {
+  display: block;
+  max-width: 100%;
+}
+
+/* Lettertype van het 2Scool-platform. Grow (Inter), PTAcheck en Flow
+   zetten binnen hun eigen omgeving een eigen lettertype. */
+body {
+  font-family: 'Nunito', system-ui, -apple-system, 'Segoe UI', sans-serif;
+}

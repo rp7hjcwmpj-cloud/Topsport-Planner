@@ -1,0 +1,31 @@
+{
+  "name": "weekplanning",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "dev:api": "node scripts/dev-server.mjs",
+    "dev:api:test": "SQLITE_PATH=api/.dev/weekplanning.sqlite node scripts/dev-server.mjs",
+    "build": "vite build",
+    "preview": "vite preview",
+    "schema": "node scripts/genereer-schema.mjs",
+    "test": "cd api && npm test",
+    "import:sharepoint": "node scripts/import-sharepoint.mjs"
+  },
+  "dependencies": {
+    "@tailwindcss/vite": "^4.3.3",
+    "lucide-react": "^0.446.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-router-dom": "^6.26.0",
+    "tailwindcss": "^4.3.3",
+    "xlsx": "^0.18.5"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.3",
+    "@types/react-dom": "^18.3.0",
+    "@vitejs/plugin-react": "^4.3.1",
+    "vite": "^5.4.1"
+  }
+}

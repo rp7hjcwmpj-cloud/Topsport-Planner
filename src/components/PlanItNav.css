@@ -1,0 +1,11 @@
+/* Snelkoppelingen naar de onderdelen van Plan-it (zelfde stijl als op het dashboard) */
+.pin{display:flex;align-items:center;gap:10px;margin-left:auto;flex-wrap:wrap;justify-content:flex-end;
+  font-family:"Geist",-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif}
+.pin .pin-nav{display:flex;gap:2px;background:#F1EFEB;padding:4px;border-radius:999px;flex-wrap:wrap}
+.pin .pin-nav button{display:inline-flex;align-items:center;gap:6px;padding:8px 16px;border-radius:999px;border:0;background:none;
+  font:inherit;font-weight:500;font-size:13px;color:#77756F;cursor:pointer;transition:background .2s,color .2s,box-shadow .2s}
+.pin .pin-nav button:hover{color:#1E1F22;background:#FFFFFF;box-shadow:0 1px 2px rgba(30,31,34,.07)}
+.pin .pin-nav button[aria-current="page"]{color:#1E1F22;background:#FFFFFF;box-shadow:0 1px 2px rgba(30,31,34,.07)}
+.pin .pin-nav button.pin-icoon{padding:8px 10px}
+.pin :focus-visible{outline:2px solid #2D82B5;outline-offset:2px}
+@media (max-width:760px){.pin{margin-left:0;width:100%;justify-content:flex-start}}

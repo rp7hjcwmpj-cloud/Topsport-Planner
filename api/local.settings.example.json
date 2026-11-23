@@ -1,0 +1,11 @@
+{
+  "IsEncrypted": false,
+  "Values": {
+    "FUNCTIONS_WORKER_RUNTIME": "node",
+    "AzureWebJobsStorage": "",
+    "AZURE_SQL_CONNECTION_STRING": "Server=tcp:<server>.database.windows.net,1433;Database=weekplanning;User Id=<gebruiker>;Password=<wachtwoord>;Encrypt=true;Connect Timeout=60",
+    "CODE_TOKEN_SECRET": "<minstens 32 willekeurige tekens>",
+    "BOOTSTRAP_ADMIN_EMAILS": "beheerder@school.nl",
+    "SCHOOL_NAAM": "Mijn school"
+  }
+}

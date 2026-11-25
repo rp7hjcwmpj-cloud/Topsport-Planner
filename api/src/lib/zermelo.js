@@ -59,7 +59,8 @@ async function laadCfg(db, school) {
   const q = db.q, P = params()
   const [row] = (await db.query(`SELECT * FROM ${q('zermelo_instellingen')} WHERE ${q('school_id')} = ${P.add(school)}`, P.values)).rows
   if (!row) return null
-  const [cfg] = await selectRows(db, 'zermelo_instellingen', `SELECT * FROM ${q('zermelo_instellingen')} WHERE ${q('school_id')} = ${P.add(school)}`, P)
+  const P2 = params()   // eigen parameters: SQLite weigert ongebruikte parameters
+  const [cfg] = await selectRows(db, 'zermelo_instellingen', `SELECT * FROM ${q('zermelo_instellingen')} WHERE ${q('school_id')} = ${P2.add(school)}`, P2)
   return { ...cfg, token: row.token ?? process.env.ZERMELO_TOKEN ?? null }
 }
 
@@ -156,7 +157,7 @@ export async function handleZermelo(ctx, body) {
     const velden = {}
     if ('portal' in body) velden.portal = String(body.portal ?? '').trim().slice(0, 100)
     if ('actief' in body) velden.actief = !!body.actief
-    if ('docenten' in body) velden.docenten = (Array.isArray(body.docenten) ? body.docenten : []).slice(0, 100).map(d => ({ code: String(d.code).slice(0, 20), naam: String(d.naam ?? '').slice(0, 120) }))
+    if ('docenten' in body) velden.docenten = (Array.isArray(body.docenten) ? body.docenten : []).slice(0, 100).map(d => ({ code: String(d.code).slice(0, 20), naam: String(d.naam ?? '').slice(0, 120), email: String(d.email ?? '').trim().toLowerCase().slice(0, 320) }))
     if ('vak_map' in body) velden.vak_map = body.vak_map ?? {}
     if ('klas_map' in body) velden.klas_map = body.klas_map ?? {}
     if (body.token) {
@@ -178,8 +179,8 @@ export async function handleZermelo(ctx, body) {
   }
   if (action === 'medewerkers') {
     const cfg = await laadCfg(db, ctx.school)
-    const lijst = await zget(cfg ?? {}, '/users', { isEmployee: 'true', archived: 'false', fields: 'code,firstName,prefix,lastName' })
-    return lijst.map(u => ({ code: u.code, naam: [u.firstName, u.prefix, u.lastName].filter(Boolean).join(' ') }))
+    const lijst = await zget(cfg ?? {}, '/users', { isEmployee: 'true', archived: 'false', fields: 'code,firstName,prefix,lastName,email' })
+    return lijst.map(u => ({ code: u.code, naam: [u.firstName, u.prefix, u.lastName].filter(Boolean).join(' '), email: String(u.email ?? '').toLowerCase() }))
   }
   if (action === 'status') {
     const cfg = await laadCfg(db, ctx.school)
@@ -234,16 +235,66 @@ export async function zermeloVoorLeerling(ctx, { p_student, p_van, p_tot }) {
   if (!stu) return []
   const vakken = [...new Set([...(Array.isArray(stu.vakken) ? stu.vakken : []), ...Object.values(stu.vakken_per_periode ?? {}).flat()])]
   const pats = klasPatronen(cfg, stu.klass ?? '')
-  if (!vakken.length || !pats.length) return []
+  if (!pats.length) return []
+  const naamVan = docentNamen(cfg)
   P = params()
   const lessen = await selectRows(db, 'zermelo_lessen', `SELECT * FROM ${q('zermelo_lessen')} WHERE ${q('school_id')} = ${P.add(ctx.school)} AND ${q('datum')} >= ${P.add(p_van)} AND ${q('datum')} <= ${P.add(p_tot)}`, P)
   const out = []
   for (const l of lessen) {
-    const vak = String(l.vak ?? '').split('/').map(c => vakken.find(v => vNorm(v) === vNorm(zrmVak(cfg, c)))).find(Boolean)
-    if (!vak) continue
+    // Alleen lessen aan de eigen klas (H5 → groepen met h5 of 5h)
     const groepOk = String(l.groepen ?? '').split(',').some(g => { const n = zNorm(g); return pats.some(p => n.includes(p)) })
     if (!groepOk) continue
-    out.push({ date: l.datum, slot_id: l.slot_id, vak, docent: l.docent, lokaal: l.lokaal, vervallen: l.vervallen })
+    // Heeft de leerling vakken ingesteld, dan alleen die vakken
+    let vak = String(l.vak ?? '').split('/').map(c => zrmVak(cfg, c)).join('/')
+    if (vakken.length) {
+      vak = String(l.vak ?? '').split('/').map(c => vakken.find(v => vNorm(v) === vNorm(zrmVak(cfg, c)))).find(Boolean)
+      if (!vak) continue
+    }
+    out.push({ date: l.datum, slot_id: l.slot_id, vak, docent: naamVan(l.docent), klassen: l.groepen, lokaal: l.lokaal, vervallen: l.vervallen })
   }
   return out
+}
+
+// ── Docenten (dashboard) en eigen rooster (pagina Beschikbaarheid) ────────
+
+function docentNamen(cfg) {
+  const m = new Map((cfg?.docenten ?? []).map(d => [String(d.code).toLowerCase(), d.naam || d.code]))
+  return (code) => m.get(String(code ?? '').toLowerCase()) || code
+}
+const lesRegel = (cfg, l, naamVan) => ({
+  date: l.datum, slot_id: l.slot_id, docent: naamVan(l.docent), code: l.docent,
+  vak: String(l.vak ?? '').split('/').map(c => zrmVak(cfg, c)).join('/'),
+  klassen: l.groepen, lokaal: l.lokaal, vervallen: l.vervallen,
+})
+
+// Lessen van de gekozen docenten op één dag → [{ slot_id, docent, vak, klassen, lokaal, vervallen }]
+export async function zermeloDocentenOpDag(ctx, { p_datum }) {
+  if (!ctx.isMedewerker) throw forbidden()
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(p_datum ?? ''))) throw badRequest('Ongeldige datum.')
+  const db = ctx.db, q = db.q
+  const cfg = await laadCfg(db, ctx.school)
+  if (!cfg?.actief) return []
+  const P = params()
+  const lessen = await selectRows(db, 'zermelo_lessen', `SELECT * FROM ${q('zermelo_lessen')} WHERE ${q('school_id')} = ${P.add(ctx.school)} AND ${q('datum')} = ${P.add(p_datum)}`, P)
+  const naamVan = docentNamen(cfg)
+  return lessen.map(l => lesRegel(cfg, l, naamVan))
+    .sort((a, b) => a.slot_id.localeCompare(b.slot_id, 'nl', { numeric: true }) || a.docent.localeCompare(b.docent, 'nl'))
+}
+
+// Het eigen Zermelo-rooster van de ingelogde docent (gekoppeld op e-mailadres)
+// → { gekoppeld, actief, naam, laatst_bijgewerkt, lessen: [{ date, slot_id, vak, klassen, lokaal, vervallen }] }
+export async function zermeloEigenRooster(ctx, { p_van, p_tot }) {
+  if (!ctx.isMedewerker) throw forbidden()
+  const datum = /^\d{4}-\d{2}-\d{2}$/
+  if (!datum.test(String(p_van ?? '')) || !datum.test(String(p_tot ?? ''))) throw badRequest('Ongeldige datum.')
+  const db = ctx.db, q = db.q
+  const cfg = await laadCfg(db, ctx.school)
+  const email = String(ctx.user.email ?? '').toLowerCase()
+  const doc = (cfg?.docenten ?? []).find(d => d.email && d.email === email)
+  const basisAntwoord = { gekoppeld: !!doc, actief: !!cfg?.actief, naam: doc?.naam ?? null, laatst_bijgewerkt: cfg?.laatst_bijgewerkt ?? null, lessen: [] }
+  if (!doc || !cfg?.actief) return basisAntwoord
+  const P = params()
+  const lessen = await selectRows(db, 'zermelo_lessen', `SELECT * FROM ${q('zermelo_lessen')} WHERE ${q('school_id')} = ${P.add(ctx.school)} AND LOWER(${q('docent')}) = ${P.add(String(doc.code).toLowerCase())} AND ${q('datum')} >= ${P.add(p_van)} AND ${q('datum')} <= ${P.add(p_tot)}`, P)
+  const naamVan = docentNamen(cfg)
+  return { ...basisAntwoord, lessen: lessen.map(l => lesRegel(cfg, l, naamVan)) }
 }

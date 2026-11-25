@@ -95,14 +95,24 @@ export default function ZermeloInstelling() {
 
       <div>
         <span style={label}>Docenten van wie het rooster wordt opgehaald</span>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
+        <p style={{ fontSize: 12, color: '#77756F', margin: '0 0 8px' }}>
+          Deze docenten staan op het dashboard. Met het e-mailadres van hun schoolaccount zien ze ook hun eigen rooster onder Beschikbaarheid.
+        </p>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 8, maxWidth: 620 }}>
           {gekozen.length === 0 && <span style={{ fontSize: 13, color: '#A8A59F' }}>Nog geen docenten gekozen.</span>}
           {gekozen.map(d => (
-            <span key={d.code} style={{ fontSize: 13, background: '#E5EFF6', color: '#226A95', borderRadius: 999, padding: '3px 6px 3px 10px' }}>
-              <b>{d.code}</b>{d.naam ? ` · ${d.naam}` : ''}
+            <div key={d.code} style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 13, background: '#F4F8FB', border: '1px solid #E5EFF6', borderRadius: 8, padding: '5px 8px' }}>
+              <span style={{ minWidth: 160, color: '#226A95' }}><b>{d.code}</b>{d.naam ? ` · ${d.naam}` : ''}</span>
+              <input type="email" defaultValue={d.email ?? ''} placeholder="e-mailadres schoolaccount"
+                aria-label={`E-mailadres van ${d.naam || d.code}`}
+                style={{ ...veld, flex: 1, minWidth: 200, padding: '5px 8px', fontSize: 13, ...(d.email ? {} : { borderColor: '#F0B37E' }) }}
+                onBlur={e => {
+                  const email = e.target.value.trim().toLowerCase()
+                  if (email !== (d.email ?? '')) bewaar({ docenten: gekozen.map(x => x.code === d.code ? { ...x, email } : x) })
+                }} />
               <button type="button" onClick={() => bewaar({ docenten: gekozen.filter(x => x.code !== d.code) })}
-                style={{ border: 0, background: 'none', cursor: 'pointer', color: '#226A95', marginLeft: 4 }} aria-label={`${d.code} verwijderen`}>✕</button>
-            </span>
+                style={{ border: 0, background: 'none', cursor: 'pointer', color: '#226A95' }} aria-label={`${d.code} verwijderen`}>✕</button>
+            </div>
           ))}
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>

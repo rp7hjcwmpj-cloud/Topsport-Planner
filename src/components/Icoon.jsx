@@ -1,6 +1,6 @@
 import {
   ClipboardList, Pencil, User, Users, UsersRound, Printer, Clock, BookOpen, Hand, Sunrise, Moon, TreePalm,
-  NotebookPen, Search, CalendarDays, Trash2, X, KeyRound, Mail, School, Check, Settings, MessageCircle, Presentation, UserX, DoorOpen, FileDown,
+  NotebookPen, Search, CalendarDays, Trash2, X, KeyRound, Mail, School, Check, Settings, MessageCircle, Presentation, UserX, DoorOpen, FileDown, House,
 } from 'lucide-react'
 
 // Lijniconen in één stijl (dunne lijn, afgeronde hoeken), in plaats van emoji.
@@ -10,7 +10,7 @@ const ICONEN = {
   print: Printer, klok: Clock, boeken: BookOpen, hand: Hand, ochtend: Sunrise, avond: Moon,
   weekend: TreePalm, toets: NotebookPen, zoek: Search, kalender: CalendarDays, prullenbak: Trash2,
   sluit: X, sleutel: KeyRound, mail: Mail, school: School, vink: Check, instellingen: Settings,
-  gesprek: MessageCircle, vergadering: Presentation, afmelding: UserX, lokaal: DoorOpen, exporteren: FileDown,
+  gesprek: MessageCircle, vergadering: Presentation, afmelding: UserX, lokaal: DoorOpen, exporteren: FileDown, huis: House,
 }
 const ACCENT = '#2D82B5'
 // Sluiten, vinkje en zoeken nemen de tekstkleur van hun knop over; verwijderen is rood

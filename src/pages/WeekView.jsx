@@ -7,7 +7,6 @@ import { useFeatures } from '../contexts/FeaturesContext'
 import AppBar from '../components/AppBar'
 import { klasBalk, klasTekst } from '../lib/leerling'
 import { vakKleur } from '../lib/vakKleur'
-import BeschikbaarheidModal from '../components/BeschikbaarheidModal'
 import PrintWeekplanning from '../components/PrintWeekplanning'
 import VerlofAanvraagModal from '../components/VerlofAanvraagModal'
 import { VERLOF_GEWIJZIGD } from '../lib/verlof'
@@ -79,8 +78,6 @@ export default function WeekView() {
   const [showEvening, setShowEvening] = useState(false)
   const [showWeekend, setShowWeekend] = useState(false)
 
-  // ── Docenten: beschikbaarheid (eigen rooster) en wat de leerling daarvan ziet ──
-  const [showBeschikbaarheid, setShowBeschikbaarheid] = useState(false)
   const [statusHover, setStatusHover] = useState(null)
   const [showPrint, setShowPrint] = useState(false)
   // ── Verlof: de leerling vraagt aan; na een beoordeling laadt het rooster opnieuw ──
@@ -97,8 +94,6 @@ export default function WeekView() {
     window.addEventListener(VERLOF_GEWIJZIGD, herlaad)
     return () => window.removeEventListener(VERLOF_GEWIJZIGD, herlaad)
   }, [])
-  const [docentUren, setDocentUren]   = useState([])   // rijen uit docenten_voor_leerling
-  const toonBeschikbaarheidKnop = heeftRecht('beschikbaarheid')
 
   // ── Leerling zoekbalk ─────────────────────────────────────────────────────
   const [stuSearch, setStuSearch]     = useState('')
@@ -509,14 +504,6 @@ export default function WeekView() {
     }
   }, [studentId, effectiveSchoolId])
 
-  // ── Docenten bij de vakken van de geselecteerde leerling ─────────────────
-  const laadDocentUren = useCallback(() => {
-    if (!studentId) { setDocentUren([]); return }
-    supabase.rpc('docenten_voor_leerling', { p_student: studentId })
-      .then(({ data }) => setDocentUren(data ?? []))
-  }, [studentId])
-  useEffect(() => { laadDocentUren() }, [laadDocentUren])
-
   // ── Berekeningen ──────────────────────────────────────────────────────────
   const weekDates = showWeekend
     ? [...getWeekDates(weekStart), addDays(weekStart, 5), addDays(weekStart, 6)]
@@ -578,9 +565,6 @@ export default function WeekView() {
     }
     return beste
   }
-  // Docenten van de vakken van deze leerling, per "weekdag|uur" (0 = maandag)
-  const docentenByCell = {}
-  docentUren.forEach(r => { (docentenByCell[`${r.day_of_week}|${r.slot_id}`] ??= []).push(r) })
 
   // Huiswerkkaarten die de leerling in de Huiswerkplanner heeft ingepland, per "datum|uur"
   const hwByCell = {}
@@ -1042,17 +1026,15 @@ export default function WeekView() {
                             {/* Opslaan indicator */}
                             {isSav && <div style={S.savingPulse} />}
 
-                            {/* Docenten van de vakken van deze leerling: open bolletje =
-                                beschikbaar (in lokaal), gevuld = geeft les. Details bij aanwijzen. */}
-                            {!isPause && !isExtra && !editMode && di < 5 && docentenByCell[`${di}|${slot.id}`] && (
+                            {/* Docenten die in dit uur les geven aan de klas van deze leerling
+                                (uit Zermelo). Details bij aanwijzen. */}
+                            {!isPause && !isExtra && !editMode && di < 5 && zermelo[`${ds}|${slot.id}`] && (
                               <div style={S.docentDots}>
-                                {docentenByCell[`${di}|${slot.id}`].map((r, i) => (
+                                {zermelo[`${ds}|${slot.id}`].map((r, i) => (
                                   <span
                                     key={i}
-                                    title={r.status === 'les'
-                                      ? `${r.vak} · ${r.docent} geeft les${r.klassen ? ` aan ${r.klassen}` : ''}`
-                                      : `${r.vak} · ${r.docent} is beschikbaar${r.lokaal ? ` in lokaal ${r.lokaal}` : ''}`}
-                                    style={r.status === 'les' ? S.docentDotLes : S.docentDotVrij}
+                                    title={`${r.vak} · ${r.docent} geeft les${r.klassen ? ` aan ${r.klassen}` : ''}${r.lokaal ? ` · lokaal ${r.lokaal}` : ''}${r.vervallen ? ' · vervallen' : ''}`}
+                                    style={{ ...S.docentDotLes, ...(r.vervallen ? { opacity: 0.35 } : {}) }}
                                   />
                                 ))}
                               </div>
@@ -1102,12 +1084,8 @@ export default function WeekView() {
               )}
             </div>
           ))}
-          {/* Onder de statuskleuren: beschikbaarheid, lesplanners, verlof en printen */}
+          {/* Onder de statuskleuren: lesplanners, verlof en printen */}
           <div style={S.icoonKnoppen}>
-              {toonBeschikbaarheidKnop && (
-                <button type="button" onClick={() => setShowBeschikbaarheid(true)} style={S.icoonBtn}
-                  title="Beschikbaarheid: je eigen lessen en vrije uren" aria-label="Beschikbaarheid"><Icoon naam="klok" kleur="#2D82B5" /></button>
-              )}
               {magVerlofAanvragen && (
                 <button type="button" onClick={() => setShowVerlof(true)} style={S.icoonBtn}
                   title="Verlof aanvragen" aria-label="Verlof aanvragen"><Icoon naam="hand" kleur="#2D82B5" /></button>
@@ -1169,14 +1147,6 @@ export default function WeekView() {
           leerling={{ id: userRole.student_id }}
           schoolId={effectiveSchoolId}
           onClose={() => setShowVerlof(false)}
-        />
-      )}
-
-      {/* ══ Beschikbaarheid docent ═════════════════════════════════════════ */}
-      {showBeschikbaarheid && (
-        <BeschikbaarheidModal
-          schoolId={effectiveSchoolId}
-          onClose={() => { setShowBeschikbaarheid(false); laadDocentUren() }}
         />
       )}
 
@@ -1683,7 +1653,7 @@ const S = {
     background: 'radial-gradient(ellipse closest-side at center, rgba(45,130,181,0.12) 0%, rgba(45,130,181,0.06) 60%, rgba(247,246,243,0) 100%)',
     border: '1.5px solid #D9D6D0', borderRadius: 8,
   },
-  // Icoonknoppen rechts boven het rooster (Beschikbaarheid, Huiswerk)
+  // Icoonknoppen rechts boven het rooster (Huiswerk)
   icoonKnoppen: { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, marginTop: 10, paddingTop: 10, borderTop: '1px solid #E7E4DE' },
   icoonBtn: {
     width: 26, height: 26, borderRadius: 7,
@@ -2027,14 +1997,10 @@ const S = {
     fontSize: 11, lineHeight: 1, color: '#8A5605', fontWeight: 800,
   },
 
-  // Docent-bolletjes linksonder in het uur: open = beschikbaar, gevuld = geeft les
+  // Docent-bolletjes linksonder in het uur: een docent geeft les aan de klas (Zermelo)
   docentDots: {
     position: 'absolute', left: 8, bottom: 3,
     display: 'flex', gap: 3, alignItems: 'center',
-  },
-  docentDotVrij: {
-    width: 8, height: 8, borderRadius: '50%', boxSizing: 'border-box',
-    border: '1.5px solid #6F42C1', backgroundColor: '#fff', cursor: 'help',
   },
   docentDotLes: {
     width: 8, height: 8, borderRadius: '50%', boxSizing: 'border-box',

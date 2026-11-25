@@ -167,24 +167,22 @@ export default function PlanDashboard({ role, isAdmin, isEnabled, navigate, onBa
     return () => { actief = false }
   }, [effectiveSchoolId, eigenLeerling, persoonlijk, vandaag, totEnMet, ververs])
 
-  // Docenten van vandaag: beschikbaar of aan het lesgeven, per lesuur.
-  // Begeleiders en docenten zien alle docenten; een leerling of ouder alleen
-  // de docenten van de eigen vakken.
+  // Docenten van vandaag uit Zermelo, per lesuur.
+  // Medewerkers zien de lessen van de docenten die bij Instellingen → Zermelo
+  // gekozen zijn; een leerling alleen de lessen aan de eigen klas.
   const weekdag = (new Date().getDay() + 6) % 7          // 0 = maandag … 6 = zondag
   useEffect(() => {
     if (!effectiveSchoolId || weekdag > 4) return
     let actief = true
     const vraag = persoonlijk
-      ? (eigenLeerling ? supabase.rpc('docenten_voor_leerling', { p_student: eigenLeerling }) : null)
-      : supabase.rpc('docenten_op_dag', { p_school: effectiveSchoolId, p_dag: weekdag })
+      ? (eigenLeerling && role === 'leerling' ? supabase.rpc('zermelo_voor_leerling', { p_student: eigenLeerling, p_van: vandaag, p_tot: vandaag }) : null)
+      : supabase.rpc('zermelo_docenten_op_dag', { p_datum: vandaag })
     vraag?.then(({ data }) => {
       if (!actief || !data) return
-      setDocenten(data
-        .filter(r => r.day_of_week === undefined || r.day_of_week === weekdag)
-        .map(r => ({ ...r, vakken: r.vakken ?? (r.vak ? [r.vak] : []) })))
+      setDocenten(data)
     })
     return () => { actief = false }
-  }, [effectiveSchoolId, persoonlijk, eigenLeerling, weekdag])
+  }, [effectiveSchoolId, persoonlijk, eigenLeerling, role, weekdag, vandaag])
   const docentenPerUur = useMemo(() => {
     const map = {}
     docenten.forEach(r => { (map[r.slot_id] ??= []).push(r) })
@@ -404,7 +402,7 @@ export default function PlanDashboard({ role, isAdmin, isEnabled, navigate, onBa
               <span className="pn-ic"><Icoon naam="klok" kleur="currentColor" size={18} /></span>
               <div className="pn-grow">
                 <h2>Docenten</h2>
-                <p>{persoonlijk ? 'Docenten van jouw vakken per lesuur' : 'Per lesuur'}</p>
+                <p>{persoonlijk ? 'Lessen aan jouw klas per lesuur' : 'Wie geeft wanneer les (Zermelo)'}</p>
               </div>
             </div>
             {weekdag > 4 ? (
@@ -417,17 +415,18 @@ export default function PlanDashboard({ role, isAdmin, isEnabled, navigate, onBa
                       <b>{u.id.slice(1)}</b>
                       <span className="tm">{u.time}</span>
                       <span className="cs">
-                        {(docentenPerUur[u.id] ?? []).map((d, i) => <DocentVak key={`${d.docent}|${i}`} d={d} />)}
+                        {(docentenPerUur[u.id] ?? []).map((d, i) => <DocentVak key={`${d.docent}|${i}`} d={d} persoonlijk={persoonlijk} />)}
                       </span>
                     </div>
                   ))}
                 </div>
                 <div className="pn-legend">
-                  <span><i className="pn-dc les">NE</i> geeft les</span>
-                  <span><i className="pn-dc bes">NE</i> beschikbaar in lokaal</span>
+                  <span>Wijs een blokje aan voor docent, vak, klas en lokaal.</span>
                 </div>
                 {docenten.length === 0 && (
-                  <p className="pn-empty">Er is voor vandaag nog geen beschikbaarheid ingevuld door docenten.</p>
+                  <p className="pn-empty">{persoonlijk
+                    ? 'Er staan vandaag geen lessen aan jouw klas in Zermelo.'
+                    : 'Er staan vandaag geen lessen in Zermelo voor de gekozen docenten. De beheerder kiest de docenten bij Instellingen → Zermelo.'}</p>
                 )}
               </>
             )}
@@ -502,21 +501,23 @@ function weekNr(datum) {
   return Math.ceil(((d - jan1) / 86400000 + 1) / 7)
 }
 
-// Eén docent in een lesuur, getoond als vak. Gevuld = geeft les, omlijnd =
-// beschikbaar in het lokaal. Bij aanwijzen (of focus): docent, lokaal en klas.
-function DocentVak({ d }) {
+// Eén Zermelo-les in een lesuur. Medewerkers zien de afkorting van de docent,
+// een leerling het vak. Bij aanwijzen (of focus): docent, vak, klas en lokaal.
+// Een vervallen les is doorgestreept.
+function DocentVak({ d, persoonlijk }) {
   const [open, setOpen] = useState(false)
-  const les = d.status === 'les'
-  const label = d.vakken.length ? d.vakken.join('/') : d.docent.slice(0, 2).toUpperCase()
+  const label = persoonlijk
+    ? (d.vak || String(d.docent ?? '').slice(0, 3)).toUpperCase()
+    : String(d.code || d.docent || '').toUpperCase()
   return (
     <span className="pn-vakplek" onMouseEnter={() => setOpen(true)} onMouseLeave={() => setOpen(false)}>
-      <span tabIndex={0} className={`pn-dc ${les ? 'les' : 'bes'}`}
+      <span tabIndex={0} className="pn-dc les" style={d.vervallen ? { textDecoration: 'line-through', opacity: 0.55 } : undefined}
         onFocus={() => setOpen(true)} onBlur={() => setOpen(false)}>{label}</span>
       {open && (
         <span className="pn-tip" role="tooltip">
           <strong>{d.docent}</strong>
-          <span>{les ? `Geeft les${d.klassen ? ` aan ${d.klassen}` : ''}` : 'Beschikbaar'}</span>
-          <span>{d.lokaal ? `Lokaal ${d.lokaal}` : 'Geen lokaal ingevuld'}</span>
+          <span>{d.vak ? `${d.vak}` : 'Les'}{d.klassen ? ` aan ${d.klassen}` : ''}{d.vervallen ? ' · vervallen' : ''}</span>
+          <span>{d.lokaal ? `Lokaal ${d.lokaal}` : 'Geen lokaal bekend'}</span>
         </span>
       )}
     </span>

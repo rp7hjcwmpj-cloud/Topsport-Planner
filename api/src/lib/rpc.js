@@ -4,7 +4,7 @@
 import { params, selectRows, fromDb, badRequest, forbidden, nowIso } from './db.js'
 import { RECHTEN, checkLeerlingen } from './auth.js'
 import { schrijfPlanning } from './data.js'
-import { zermeloVoorLeerling } from './zermelo.js'
+import { zermeloVoorLeerling, zermeloDocentenOpDag, zermeloEigenRooster } from './zermelo.js'
 
 const STAF = ['coordinator', 'coach', 'docent']
 
@@ -134,44 +134,6 @@ async function toets_ontvangers(ctx, { p_school }) {
 }
 
 // ── Beschikbaarheid van docenten ──────────────────────────────────────────
-
-async function docenten_op_dag(ctx, { p_school, p_dag }) {
-  eigenSchool(ctx, p_school)
-  if (!ctx.isMedewerker) throw badRequest('Geen rechten')
-  const kaart = await rechtenKaart(ctx)
-  const users = await usersVanSchool(ctx)
-  const q = ctx.db.q, P = params()
-  const rooster = await all(ctx, 'docent_rooster', `SELECT * FROM ${q('docent_rooster')} WHERE ${q('school_id')} = ${P.add(ctx.school)} AND ${q('day_of_week')} = ${P.add(Number(p_dag))}`, P)
-  const P2 = params()
-  const vakken = new Map((await all(ctx, 'docent_vakken', `SELECT * FROM ${q('docent_vakken')} WHERE ${q('school_id')} = ${P2.add(ctx.school)}`, P2)).map(v => [v.user_id, v.vakken ?? []]))
-  return rooster
-    .filter(r => kaart.get(r.user_id)?.rechten.includes('beschikbaarheid'))
-    .map(r => ({ slot_id: r.slot_id, status: r.status, lokaal: r.lokaal, klassen: r.klassen, vakken: vakken.get(r.user_id) ?? [], docent: naamVan(users.get(r.user_id)) }))
-    .sort((a, b) => a.slot_id.localeCompare(b.slot_id) || a.docent.localeCompare(b.docent, 'nl'))
-}
-
-async function docenten_voor_leerling(ctx, { p_student }) {
-  const s = await student(ctx, p_student)
-  if (!s || s.school_id !== ctx.school) return []
-  const mag = (ctx.isMedewerker && await checkLeerlingen(ctx, [s.id]).then(() => true, () => false))
-    || (['leerling', 'ouder'].includes(ctx.role) && ctx.studentId === s.id)
-  if (!mag || !Array.isArray(s.vakken)) return []
-  const kaart = await rechtenKaart(ctx)
-  const users = await usersVanSchool(ctx)
-  const q = ctx.db.q, P = params()
-  const rooster = await all(ctx, 'docent_rooster', `SELECT * FROM ${q('docent_rooster')} WHERE ${q('school_id')} = ${P.add(ctx.school)}`, P)
-  const P2 = params()
-  const vakken = new Map((await all(ctx, 'docent_vakken', `SELECT * FROM ${q('docent_vakken')} WHERE ${q('school_id')} = ${P2.add(ctx.school)}`, P2)).map(v => [v.user_id, v.vakken ?? []]))
-  const out = []
-  for (const r of rooster) {
-    if (!kaart.get(r.user_id)?.rechten.includes('beschikbaarheid')) continue
-    for (const vak of vakken.get(r.user_id) ?? []) {
-      if (!s.vakken.includes(vak)) continue
-      out.push({ day_of_week: r.day_of_week, slot_id: r.slot_id, status: r.status, lokaal: r.lokaal, klassen: r.klassen, vak, docent: naamVan(users.get(r.user_id)) })
-    }
-  }
-  return out.sort((a, b) => a.day_of_week - b.day_of_week || a.slot_id.localeCompare(b.slot_id) || a.vak.localeCompare(b.vak))
-}
 
 // ── Toetslokaal ───────────────────────────────────────────────────────────
 
@@ -455,10 +417,10 @@ async function wijzigingen_gezien(ctx) {
 
 export const RPCS = {
   rechten_van, beheer_leden, beheer_functie_leden, vergader_teamleden, toets_ontvangers,
-  docenten_op_dag, docenten_voor_leerling, toetslokaal_dag, zet_pws_status,
+  toetslokaal_dag, zet_pws_status,
   planning_groepswijziging, verlof_beoordelen, verlof_intrekken, verlof_toets_afgerond,
   verlof_toets_verplaatsen, verlof_invoeren, wijzigingen_gezien,
-  zermelo_voor_leerling: zermeloVoorLeerling, aanwezigheid_export,
+  zermelo_voor_leerling: zermeloVoorLeerling, zermelo_docenten_op_dag: zermeloDocentenOpDag, zermelo_eigen_rooster: zermeloEigenRooster, aanwezigheid_export,
 }
 
 export async function handleRpc(ctx, name, args) {

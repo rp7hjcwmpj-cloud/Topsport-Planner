@@ -43,3 +43,67 @@ export function geplandPerPtaToets(toetsenImport) {
   }
   return m
 }
+
+// ── Toetsen uit het blokkenschema (of een andere import) aan het PTA koppelen ──
+
+const norm = (v) => String(v ?? '').toLowerCase().replace(/[\s/\-.]/g, '')
+
+// Periode van een datum: de hoeveelste toetsweek van het jaar (blokkenschema),
+// anders de schoolperiode waarin de datum valt ("Periode 2" of de volgorde).
+export function maakPeriodeVan(toetsweken = [], periodes = []) {
+  const tw = [...toetsweken].filter(t => t.date_from).sort((a, b) => a.date_from.localeCompare(b.date_from))
+  const pr = [...periodes].filter(p => p.date_from && p.date_to).sort((a, b) => a.date_from.localeCompare(b.date_from))
+  const nummer = (naam, i) => Number(String(naam ?? '').match(/\d/)?.[0]) || i + 1
+  return (datum) => {
+    if (!datum) return null
+    const w = tw.findIndex(t => datum >= t.date_from && datum <= (t.date_to ?? t.date_from))
+    if (w >= 0) return nummer(tw[w].name, w)
+    const p = pr.find(x => datum >= x.date_from && datum <= x.date_to)
+    if (!p) return null
+    const zelfdeSoort = pr.filter(x => (x.period_type_id ?? x.period_type) === (p.period_type_id ?? p.period_type))
+    return nummer(p.name, zelfdeSoort.indexOf(p))
+  }
+}
+
+/**
+ * Zoekt de PTA-toets bij een geïmporteerde toets van één leerling.
+ *   rij        { vak, onderwerp, datum, duur_minuten }
+ *   ptaToetsen alle PTA-toetsen; al: Set van pta_toets_id's die deze leerling al heeft
+ *   inhalen    Set "pta_toets_id|student_id" (uit vorig jaar, nog plannen)
+ * → { id } bij één duidelijke toets, anders { id: null, kandidaten }
+ */
+export function zoekPtaToets(rij, leerling, ptaToetsen, { periodeVan, al = new Set(), inhalen = new Set() } = {}) {
+  const lj = leerjaarVan(leerling)
+  if (!lj) return { id: null, kandidaten: [] }
+  const delen = String(rij.vak ?? '').split(/[/,&]|(?:\s+en\s+)/i).map(norm).filter(Boolean)
+  let k = ptaToetsen.filter(t => t.leerjaar === lj
+    && (delen.includes(norm(t.vak)) || delen.includes(norm(t.vak_naam)))
+    && volgtVak(leerling, t.vak)
+    && (t.dit_jaar || inhalen.has(`${t.id}|${leerling.id}`))
+    && !al.has(t.id))
+  const kandidaten = k
+  const een = (lijst) => lijst.length === 1 ? { id: lijst[0].id, kandidaten } : null
+  // 1. De code staat erbij: "SE03" of "PO SE11"
+  const code = String(rij.onderwerp ?? '').match(/\b([A-Z]{1,4})\s?(\d{1,3})\b/i)
+  if (code) {
+    const c = `${code[1]}${code[2]}`.toUpperCase()
+    const r = een(k.filter(t => t.code.toUpperCase() === c))
+    if (r) return r
+  }
+  // 2. Dezelfde periode
+  const p = periodeVan?.(rij.datum)
+  if (p == null) return { id: null, kandidaten }
+  k = k.filter(t => t.periode === p)
+  let r = een(k)
+  if (r) return r
+  // 3. In een toetsweek: de schriftelijke toetsen
+  const schriftelijk = k.filter(t => /schrift|toets/i.test(`${t.wijze ?? ''} ${t.soort ?? ''}`) && !/praktische|handelings|mondeling|presentatie/i.test(`${t.soort ?? ''} ${t.wijze ?? ''}`))
+  r = een(schriftelijk)
+  if (r) return r
+  // 4. Dezelfde duur
+  if (rij.duur_minuten) {
+    r = een((schriftelijk.length ? schriftelijk : k).filter(t => t.duur_minuten === rij.duur_minuten))
+    if (r) return r
+  }
+  return { id: null, kandidaten }
+}

@@ -3,9 +3,9 @@ import { supabase, api } from '../lib/supabase'
 import { useAuth } from '../contexts/AuthContext'
 import { useSchoolYear } from '../contexts/SchoolYearContext'
 import AppBar from '../components/AppBar'
-import { SCHOOL_SLOTS } from '../lib/slots'
 import { ONDERWIJSSOORTEN } from '../lib/leerling'
 import Icoon from '../components/Icoon'
+import PtaOverzicht from '../components/PtaOverzicht'
 
 // ── PWS (v16: onafhankelijke kleuren per bol) ──────────────────────────────────
 const PWS_DOT_COLORS = { r: '#DC3545', o: '#FD7E14', g: '#28A745' }
@@ -22,16 +22,6 @@ function cycleDot(dots, idx) {
   chars[idx] = CYCLE[chars[idx]] ?? 'o'
   return chars.join('')
 }
-
-const DAYS_SHORT = ['Ma', 'Di', 'Wo', 'Do', 'Vr']
-
-// Rooster status kleuren
-const STATUS_CFG = {
-  aanwezig: { bg: '#ECFDF5', border: '#22C55E', text: '#15803D', label: 'Aanwezig' },
-  afwezig:  { bg: '#FEF2F2', border: '#EF4444', text: '#B91C1C', label: 'Afwezig'  },
-  rust:     { bg: '#EFF6FF', border: '#3B82F6', text: '#1D4ED8', label: 'Rust'      },
-}
-const STATUS_CYCLE = [null, 'aanwezig', 'afwezig', 'rust']
 
 const EMPTY_STUDENT_FORM = { name: '', email: '', onderwijssoort: '', klass: '', year: '', sport: '', club: '', team: '', pws_active: true, pws_status: 'rrrrr', period_type_id: null, vakken: [], vakken_per_periode: {} }
 const EMPTY_CLASS_FORM   = { name: '' }
@@ -81,303 +71,6 @@ function OudersModal({ student, onClose }) {
   )
 }
 
-// ── Account modal — leerling een eigen login geven (uitnodiging per e-mail) ──
-function AccountModal({ student, schoolId, onClose }) {
-  const [account, setAccount] = useState(null)   // user_roles-rij leerling, of null
-  const [loading, setLoading] = useState(true)
-  const [email, setEmail]     = useState(student.email ?? '')
-  const [sending, setSending] = useState(false)
-  const [error, setError]     = useState(null)
-  const [klaar, setKlaar]     = useState(null)
-  const [bevestig, setBevestig] = useState(false)
-
-  const load = () => {
-    setLoading(true)
-    supabase.rpc('beheer_leden', { p_org: schoolId, p_product: 'plan_it' }).then(({ data }) => {
-      setAccount((data || []).find(r => r.role === 'leerling' && r.student_id === student.id) ?? null)
-      setLoading(false)
-    })
-  }
-  useEffect(() => { load() }, [student.id])
-
-  const handleInvite = async () => {
-    if (!email.trim()) { setError('Vul een e-mailadres in.'); return }
-    setSending(true); setError(null); setKlaar(null)
-    const { data, error: err } = await supabase.functions.invoke('beheer-rollen', {
-      body: {
-        action: 'invite', organizationId: schoolId, product: 'plan_it', role: 'leerling',
-        email: email.trim(), naam: student.name, studentId: student.id,
-      },
-    })
-    setSending(false)
-    if (err || data?.error) {
-      setError(data?.error || err?.message || 'Koppelen is mislukt.')
-      return
-    }
-    setKlaar(`${student.name} kan nu inloggen met Microsoft (${email.trim()}).`)
-    load()
-  }
-
-  const handleIntrekken = async () => {
-    await supabase.functions.invoke('beheer-rollen', { body: { action: 'remove', userRoleId: account.id } })
-    setBevestig(false)
-    load()
-  }
-
-  return (
-    <div style={S.overlay} onClick={e => { if (e.target === e.currentTarget) onClose() }}>
-      <div style={{ ...S.modalBox, maxWidth: 460 }}>
-        <h2 style={S.modalTitle}><Icoon naam="sleutel" /> Account — {student.name}</h2>
-        <p style={{ margin: '-16px 0 20px', fontSize: 13, color: '#77756F' }}>
-          Met een account logt {student.name} zelf in met het Microsoft-schoolaccount
-          en ziet alleen de eigen planning en het eigen huiswerk. Een leerling met een
-          e-mailadres bij de gegevens wordt bij de eerste inlog ook vanzelf gekoppeld.
-        </p>
-
-        {loading ? (
-          <div style={{ padding: '20px 0', color: '#A8A59F', fontSize: 14 }}>Laden…</div>
-        ) : account ? (
-          <div style={{ ...S.ouderRow, marginBottom: 20 }}>
-            <div style={{ minWidth: 0 }}>
-              <div style={{ fontWeight: 700, fontSize: 14, color: '#1E1F22' }}>{account.email}</div>
-              <div style={{ fontSize: 12, color: account.actief ? '#2E7D32' : '#77756F' }}>
-                {account.actief ? '✓ heeft al ingelogd' : 'gekoppeld · nog niet ingelogd'}
-              </div>
-            </div>
-            {bevestig ? (
-              <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
-                <button style={{ ...S.btnCancel, padding: '6px 10px', fontSize: 12 }} onClick={() => setBevestig(false)}>Annuleren</button>
-                <button style={{ ...S.btnSave, padding: '6px 10px', fontSize: 12, background: '#DC3545' }} onClick={handleIntrekken}>Intrekken</button>
-              </div>
-            ) : (
-              <div style={{ display: 'flex', flexShrink: 0 }}>
-                <button style={S.btnIcon} onClick={() => setBevestig(true)} title="Toegang intrekken"><Icoon naam="prullenbak" /></button>
-              </div>
-            )}
-          </div>
-        ) : (
-          <>
-            <label style={S.label}>Microsoft-account (e-mailadres) van de leerling</label>
-            <input
-              style={S.input}
-              type="email"
-              placeholder="leerling@school.nl"
-              value={email}
-              onChange={e => setEmail(e.target.value)}
-            />
-          </>
-        )}
-
-        {error && <p style={S.errorMsg}>{error}</p>}
-        {klaar && <p style={{ fontSize: 13, color: '#2E7D32', fontWeight: 600 }}>{klaar}</p>}
-
-        <div style={S.modalFooter}>
-          <button style={S.btnCancel} onClick={onClose}>Sluiten</button>
-          {!loading && !account && (
-            <button style={S.btnSave} onClick={handleInvite} disabled={sending}>
-              {sending ? 'Koppelen…' : <><Icoon naam="sleutel" kleur="currentColor" /> Account koppelen</>}
-            </button>
-          )}
-        </div>
-      </div>
-    </div>
-  )
-}
-
-// ── Rooster modal ──────────────────────────────────────────────────────────────
-function RoosterModal({ student, schoolVakken, onClose }) {
-  // "dayIdx|slotId" → { vak: string|null, status: string|null }
-  const [rooster, setRooster]   = useState({})
-  const [loading, setLoading]   = useState(true)
-  const [saving, setSaving]     = useState(false)
-
-  useEffect(() => {
-    supabase
-      .from('student_rooster')
-      .select('day_of_week, slot_id, vak, status')
-      .eq('student_id', student.id)
-      .then(({ data }) => {
-        const map = {}
-        ;(data || []).forEach(r => {
-          map[`${r.day_of_week}|${r.slot_id}`] = { vak: r.vak || null, status: r.status || null }
-        })
-        setRooster(map)
-        setLoading(false)
-      })
-  }, [student.id])
-
-  const cycleStatus = (key) => {
-    setRooster(prev => {
-      const cur = (prev[key] || {}).status || null
-      const next = STATUS_CYCLE[(STATUS_CYCLE.indexOf(cur) + 1) % STATUS_CYCLE.length]
-      return { ...prev, [key]: { ...(prev[key] || {}), status: next } }
-    })
-  }
-
-  const setVak = (key, vak) => {
-    setRooster(prev => ({
-      ...prev,
-      [key]: { ...(prev[key] || {}), vak: vak || null },
-    }))
-  }
-
-  const handleSave = async () => {
-    setSaving(true)
-    // Verwijder bestaand rooster
-    await supabase.from('student_rooster').delete().eq('student_id', student.id)
-    // Sla nieuwe entries op
-    const rows = Object.entries(rooster)
-      .filter(([, v]) => v.vak || v.status)
-      .map(([key, v]) => {
-        const [dayStr, slotId] = key.split('|')
-        return {
-          student_id:  student.id,
-          day_of_week: parseInt(dayStr),
-          slot_id:     slotId,
-          vak:         v.vak    || null,
-          status:      v.status || null,
-        }
-      })
-    if (rows.length > 0) {
-      await supabase.from('student_rooster').insert(rows)
-    }
-    setSaving(false)
-    onClose()
-  }
-
-  return (
-    <div style={SR.overlay} onClick={e => { if (e.target === e.currentTarget) onClose() }}>
-      <div style={SR.modal}>
-
-        {/* Header */}
-        <div style={SR.header}>
-          <div>
-            <div style={SR.title}><Icoon naam="rooster" /> Lesrooster — {student.name}</div>
-            <div style={SR.sub}>
-              Kies per lesuur een vak via het menu. Klik op de cel om de status te wisselen.
-            </div>
-          </div>
-          <button style={SR.closeBtn} onClick={onClose}><Icoon naam="sluit" /></button>
-        </div>
-
-        {/* Grid */}
-        <div style={SR.body}>
-          {loading ? (
-            <div style={{ padding: 40, textAlign: 'center', color: '#A8A59F' }}>Laden…</div>
-          ) : (
-            <div style={SR.tableWrap}>
-              <table style={SR.table}>
-                <thead>
-                  <tr>
-                    <th style={SR.cornerTh}>Uur</th>
-                    {DAYS_SHORT.map(d => <th key={d} style={SR.dayTh}>{d}</th>)}
-                  </tr>
-                </thead>
-                <tbody>
-                  {SCHOOL_SLOTS.map(slot => {
-                    const isPause = slot.kind === 'pause'
-                    return (
-                      <tr key={slot.id}>
-                        {/* Rijlabel */}
-                        <td style={{ ...SR.rowTh, ...(isPause ? SR.pauseTh : {}) }}>
-                          <span style={SR.slotLabel}>{slot.label}</span>
-                          {!isPause && <span style={SR.slotTime}>{slot.time}</span>}
-                        </td>
-
-                        {/* Dag-cellen */}
-                        {[0, 1, 2, 3, 4].map(dayIdx => {
-                          const key    = `${dayIdx}|${slot.id}`
-                          const cell   = rooster[key] || {}
-                          const status = cell.status || null
-                          const cfg    = status ? STATUS_CFG[status] : null
-
-                          if (isPause) {
-                            return <td key={dayIdx} style={SR.pauseCell} />
-                          }
-
-                          return (
-                            <td
-                              key={dayIdx}
-                              style={{
-                                ...SR.cell,
-                                backgroundColor: cfg ? cfg.bg    : '#fff',
-                                borderColor:     cfg ? cfg.border : '#EDEBE7',
-                              }}
-                              onClick={() => cycleStatus(key)}
-                            >
-                              {/* Vak dropdown — stopPropagation zodat klik geen status wissel triggert */}
-                              <select
-                                style={{
-                                  ...SR.vakSelect,
-                                  color: cell.vak ? '#1E1F22' : '#A8A59F',
-                                }}
-                                value={cell.vak || ''}
-                                onChange={e => setVak(key, e.target.value)}
-                                onClick={e => e.stopPropagation()}
-                              >
-                                <option value="">— vak —</option>
-                                {(student.vakken && student.vakken.length > 0
-                                  ? student.vakken
-                                  : schoolVakken
-                                ).map(v => (
-                                  <option key={v} value={v}>{v}</option>
-                                ))}
-                              </select>
-
-                              {/* Status chip */}
-                              {status && (
-                                <div style={{
-                                  ...SR.statusChip,
-                                  backgroundColor: cfg.border,
-                                }}>
-                                  {cfg.label}
-                                </div>
-                              )}
-
-                              {/* Subtiel vak-label als cel een vak heeft */}
-                              {cell.vak && (
-                                <div style={{
-                                  ...SR.vakLabel,
-                                  color: cfg ? cfg.text : '#77756F',
-                                }}>
-                                  les {cell.vak}
-                                </div>
-                              )}
-                            </td>
-                          )
-                        })}
-                      </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-
-        {/* Footer */}
-        <div style={SR.footer}>
-          <div style={SR.legend}>
-            {Object.entries(STATUS_CFG).map(([k, c]) => (
-              <div key={k} style={SR.legendItem}>
-                <div style={{ ...SR.legendDot, backgroundColor: c.border }} />
-                <span>{c.label}</span>
-              </div>
-            ))}
-            <span style={{ color: '#A8A59F', fontSize: 11 }}>· klik cel om status te wisselen</span>
-          </div>
-          <div style={{ display: 'flex', gap: 8 }}>
-            <button style={S.btnCancel} onClick={onClose}>Annuleren</button>
-            <button style={S.btnSave} onClick={handleSave} disabled={saving}>
-              {saving ? 'Opslaan…' : 'Opslaan'}
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
-  )
-}
-
 // ── Leerlingen tab ─────────────────────────────────────────────────────────────
 function LeerlingenTab({ schoolId }) {
   const { userRole } = useAuth()
@@ -392,9 +85,8 @@ function LeerlingenTab({ schoolId }) {
   const [confirmId, setConfirmId] = useState(null)
   const [sortKey, setSortKey]     = useState('name')
   const [sortDir, setSortDir]     = useState('asc')
-  const [roosterStudent, setRoosterStudent] = useState(null)  // student obj | null
   const [oudersStudent, setOudersStudent]   = useState(null)  // student obj | null
-  const [accountStudent, setAccountStudent] = useState(null)  // student obj | null
+  const [ptaStudent, setPtaStudent]         = useState(null)  // student obj | null
   const searchRef = useRef(null)
 
   const [availableClasses, setAvailableClasses]   = useState([])
@@ -580,12 +272,7 @@ function LeerlingenTab({ schoolId }) {
                     )}
                   </td>
                   <td style={{ ...S.td, textAlign: 'right' }}>
-                    <button
-                      style={{ ...S.btnIcon, title: 'Lesrooster beheren' }}
-                      onClick={() => setRoosterStudent(s)}
-                      title="Lesrooster"
-                    ><Icoon naam="rooster" /></button>
-                    <button style={S.btnIcon} onClick={() => setAccountStudent(s)} title="Account van de leerling"><Icoon naam="sleutel" /></button>
+                    <button style={S.btnIcon} onClick={() => setPtaStudent(s)} title="PTA-overzicht" aria-label={`PTA-overzicht ${s.name}`}><Icoon naam="toets" /></button>
                     <button style={S.btnIcon} onClick={() => setOudersStudent(s)} title="Ouders"><Icoon naam="ouders" /></button>
                     <button style={S.btnIcon} onClick={() => openEdit(s)}><Icoon naam="potlood" /></button>
                     {/* Leerlingen verwijderen: alleen de beheerder (en superadmin) */}
@@ -598,23 +285,10 @@ function LeerlingenTab({ schoolId }) {
         </div>
       )}
 
-      {/* Rooster modal */}
-      {roosterStudent && (
-        <RoosterModal
-          student={roosterStudent}
-          schoolVakken={schoolVakken}
-          onClose={() => setRoosterStudent(null)}
-        />
-      )}
+      {/* PTA-overzicht */}
+      {ptaStudent && <PtaOverzicht student={ptaStudent} leerlingen={students} onClose={() => setPtaStudent(null)} />}
 
       {/* Ouders modal */}
-      {accountStudent && (
-        <AccountModal
-          student={accountStudent}
-          schoolId={schoolId}
-          onClose={() => setAccountStudent(null)}
-        />
-      )}
 
       {oudersStudent && (
         <OudersModal
@@ -1380,103 +1054,4 @@ const S = {
     boxShadow: '0 2px 6px rgba(45,130,181,.3)',
     fontFamily: "'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif",
   },
-}
-
-// ── Rooster modal styles ───────────────────────────────────────────────────────
-const SR = {
-  overlay: {
-    position: 'fixed', inset: 0, background: 'rgba(0,0,0,.5)',
-    display: 'flex', alignItems: 'center', justifyContent: 'center',
-    zIndex: 1100, padding: 20,
-  },
-  modal: {
-    background: '#fff', borderRadius: 16, border: '1px solid #F3D2A6', width: '100%', maxWidth: 780,
-    maxHeight: '90vh', display: 'flex', flexDirection: 'column',
-    boxShadow: '0 24px 64px rgba(0,0,0,.28)',
-    overflow: 'hidden',
-  },
-  header: {
-    display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between',
-    gap: 12, padding: '20px 24px 16px', borderBottom: '1.5px solid #F7F6F3',
-    flexShrink: 0,
-  },
-  title: { fontSize: 17, fontWeight: 700, color: '#1E1F22', marginBottom: 4 },
-  sub:   { fontSize: 13, color: '#77756F' },
-  closeBtn: {
-    width: 32, height: 32, borderRadius: 8, border: '1.5px solid #E7E4DE',
-    background: '#fff', fontSize: 14, cursor: 'pointer', flexShrink: 0,
-    display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#666',
-    fontFamily: "'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif",
-  },
-  body: { flex: 1, overflowY: 'auto', padding: '16px 20px' },
-
-  tableWrap: {
-    borderRadius: 10, border: '1.5px solid #E7E4DE', overflow: 'hidden',
-  },
-  table: {
-    width: '100%', borderCollapse: 'collapse', tableLayout: 'fixed',
-  },
-  cornerTh: {
-    padding: '8px 10px', backgroundColor: '#F7F6F3', fontSize: 11,
-    fontWeight: 700, color: '#77756F', textTransform: 'uppercase', letterSpacing: '.04em',
-    borderBottom: '1.5px solid #E7E4DE', width: 76, textAlign: 'center',
-  },
-  dayTh: {
-    padding: '8px 6px', backgroundColor: '#2D82B5', color: '#fff',
-    fontSize: 12, fontWeight: 800, textAlign: 'center',
-    borderBottom: '1.5px solid #226A95', borderLeft: '1px solid #226A95',
-    letterSpacing: '.04em', textTransform: 'uppercase',
-  },
-  rowTh: {
-    padding: '0 8px', backgroundColor: '#F7F6F3',
-    borderBottom: '1px solid #EDEBE7', verticalAlign: 'middle',
-    display: 'flex', flexDirection: 'column', justifyContent: 'center',
-    height: 52,
-  },
-  pauseTh: {
-    backgroundColor: '#F1EFEB', height: 18,
-  },
-  slotLabel: { fontSize: 11, fontWeight: 700, color: '#444', display: 'block' },
-  slotTime:  { fontSize: 10, color: '#A8A59F', display: 'block', marginTop: 1 },
-
-  cell: {
-    height: 52, padding: '4px 6px', border: '1px solid #EDEBE7',
-    cursor: 'pointer', verticalAlign: 'top', position: 'relative',
-    transition: 'background-color .12s',
-    userSelect: 'none',
-  },
-  pauseCell: {
-    height: 18, backgroundColor: '#F1EFEB',
-    border: '1px solid #E7E4DE',
-  },
-
-  vakSelect: {
-    width: '100%', fontSize: 11, fontWeight: 600,
-    border: '1px solid #E7E4DE', borderRadius: 5,
-    padding: '2px 4px', backgroundColor: 'rgba(255,255,255,0.85)',
-    cursor: 'pointer', outline: 'none',
-    fontFamily: "'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif",
-    marginBottom: 2,
-  },
-  statusChip: {
-    display: 'inline-block', fontSize: 9, fontWeight: 800,
-    color: '#fff', padding: '1px 5px', borderRadius: 10,
-    textTransform: 'uppercase', letterSpacing: '.04em',
-    marginBottom: 1,
-  },
-  vakLabel: {
-    fontSize: 10, fontWeight: 700,
-  },
-
-  footer: {
-    display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-    gap: 12, flexWrap: 'wrap', padding: '14px 24px 18px',
-    borderTop: '1.5px solid #F7F6F3', flexShrink: 0,
-  },
-  legend: {
-    display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap',
-    fontSize: 12, color: '#555', fontWeight: 600,
-  },
-  legendItem: { display: 'flex', alignItems: 'center', gap: 5 },
-  legendDot: { width: 10, height: 10, borderRadius: '50%', flexShrink: 0 },
 }

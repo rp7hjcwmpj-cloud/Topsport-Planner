@@ -360,24 +360,13 @@ function SchoolTab() {
         </div>
       </Section>
 
-      {/* ── PTA's per leerjaar ── */}
-      <Section title="PTA's">
-        <PtaBeheer schoolId={schoolId} />
-      </Section>
-
       {/* ── Toetslokaal: aantal plekken ── */}
       <Section title="Toetslokaal">
         <ToetslokaalInstelling schoolId={schoolId} />
       </Section>
 
-      {/* ── Schooljaar switcher ── */}
-      <Section title="Klasscherm">
-        <KlasschermInstelling />
-      </Section>
-
-      {/* ── Schoolperiodes ── */}
       {/* ── Toetsen: de toetslengtes voor het toetsvenster in de planner ── */}
-      <Section title="Toetsen">
+      <Section title="Toetslengtes">
         <ToetsLengtes schoolId={schoolId} />
       </Section>
     </div>
@@ -743,6 +732,26 @@ function RollenTab() {
   return <RollenBeheer />
 }
 
+// ─── PTA tab ──────────────────────────────────────────────────────────────────
+// PTA's per leerjaar (PDF) en de toetsen die daaruit gegenereerd worden.
+function PtaTab() {
+  const { effectiveSchoolId } = useAuth()
+  return (
+    <Section title="PTA's">
+      <PtaBeheer schoolId={effectiveSchoolId} />
+    </Section>
+  )
+}
+
+// ─── Klasscherm tab ───────────────────────────────────────────────────────────
+function KlasschermTab() {
+  return (
+    <Section title="Klasscherm">
+      <KlasschermInstelling />
+    </Section>
+  )
+}
+
 // ─── Zermelo tab ──────────────────────────────────────────────────────────────
 // Koppeling met Zermelo: token, gekozen docenten (met e-mailadres) en vertalingen.
 function ZermeloTab() {
@@ -757,10 +766,12 @@ export default function Instellingen() {
   const [activeTab, setActiveTab] = useState('school')
   const { userRole } = useAuth()
   const magRollen = ['admin', 'superadmin'].includes(userRole?.role)
-  // Rollen alleen voor de beheerder; School en Zermelo voor iedereen met het recht Instellingen
+  // Rollen alleen voor de beheerder; de andere tabbladen voor iedereen met het recht Instellingen
   const tabs = [
     { key: 'school', label: 'School' },
     magRollen && { key: 'rollen', label: 'Rollen' },
+    { key: 'pta', label: 'PTA' },
+    { key: 'klasscherm', label: 'Klasscherm' },
     { key: 'zermelo', label: 'Zermelo' },
   ].filter(Boolean)
 
@@ -773,26 +784,36 @@ export default function Instellingen() {
         <SchooljaarBlok onderdelen={(jaar, deel) => <JaarOnderdelen key={`${jaar.id}|${deel}`} yearId={jaar.id} alleenBekijken={!!jaar.afgesloten} toon={deel} />} />
       </div>
 
-      {/* Tab bar */}
-      <div style={{
-        background: '#fff', borderBottom: '1.5px solid #E7E4DE',
-        display: 'flex', padding: '0 24px',
-      }}>
-        {tabs.map(tab => (
-          <button key={tab.key} type="button" onClick={() => setActiveTab(tab.key)} aria-current={activeTab === tab.key ? 'page' : undefined} style={{
-            padding: '14px 20px', border: 'none', background: 'none',
-            fontFamily: 'inherit', fontSize: 14, fontWeight: 600, cursor: 'pointer',
-            color: activeTab === tab.key ? '#2D82B5' : '#777',
-            borderBottom: activeTab === tab.key ? '2.5px solid #2D82B5' : '2.5px solid transparent',
-            transition: 'color .15s',
-          }}>{tab.label}</button>
-        ))}
+      {/* Tabbladen: een witte pil; Klasscherm en Zermelo rechts */}
+      <div style={{ maxWidth: 820, margin: '0 auto', padding: '0 24px' }}>
+        <nav aria-label="Onderdelen van Instellingen" style={{
+          background: '#fff', borderRadius: 999, border: '1.5px solid #E7E4DE',
+          boxShadow: '0 2px 10px rgba(30,31,34,0.06)', padding: 6,
+          display: 'flex', gap: 6, flexWrap: 'wrap',
+        }}>
+          {tabs.map(tab => {
+            const aan = activeTab === tab.key
+            return (
+              <button key={tab.key} type="button" onClick={() => setActiveTab(tab.key)} aria-current={aan ? 'page' : undefined} style={{
+                padding: '10px 22px', borderRadius: 999, fontFamily: 'inherit', fontSize: 14.5, fontWeight: 700, cursor: 'pointer',
+                border: aan ? '1.5px solid #2D82B5' : '1.5px solid #E5EFF6',
+                background: aan ? '#2D82B5' : '#F2F7FB',
+                color: aan ? '#fff' : '#1F4E6B',
+                boxShadow: aan ? '0 2px 6px rgba(45,130,181,0.3)' : 'none',
+                marginLeft: tab.key === 'klasscherm' ? 'auto' : 0,   // Klasscherm en Zermelo rechts
+                transition: 'background .15s, color .15s',
+              }}>{tab.label}</button>
+            )
+          })}
+        </nav>
       </div>
 
       {/* Tab content */}
       <div style={{ maxWidth: 820, margin: '0 auto', padding: '28px 24px' }}>
         {activeTab === 'school' && <SchoolTab />}
         {activeTab === 'rollen' && magRollen && <RollenTab />}
+        {activeTab === 'pta' && <PtaTab />}
+        {activeTab === 'klasscherm' && <KlasschermTab />}
         {activeTab === 'zermelo' && <ZermeloTab />}
       </div>
     </div>

@@ -48,7 +48,7 @@ export default function PtaToetsenLijst({ leerlingen, toetsen, onPlan, alleenBek
   if (!ptaToetsen.length) {
     return (
       <div style={P.kaart}>
-        <p style={P.leeg}>Nog geen PTA-toetsen. Voeg bij <b>Instellingen → School → PTA's</b> het PTA toe en klik op <b>Toetsen genereren</b>.</p>
+        <p style={P.leeg}>Nog geen PTA-toetsen. Voeg bij <b>Instellingen → PTA</b> het PTA toe en klik op <b>Toetsen genereren</b>.</p>
       </div>
     )
   }

@@ -501,6 +501,23 @@ CREATE TABLE [pta_toetsen] (
 );
 GO
 
+IF OBJECT_ID(N'dbo.pta_status', N'U') IS NULL
+CREATE TABLE [pta_status] (
+  [id] uniqueidentifier NOT NULL DEFAULT NEWID(),
+  [school_id] uniqueidentifier NOT NULL,
+  [student_id] uniqueidentifier NOT NULL,
+  [pta_toets_id] uniqueidentifier NOT NULL,
+  [status] nvarchar(20) NOT NULL,
+  [door] uniqueidentifier NULL,
+  [updated_at] datetimeoffset(3) NOT NULL DEFAULT SYSDATETIMEOFFSET(),
+  CONSTRAINT [pk_pta_status] PRIMARY KEY ([id]),
+  CONSTRAINT [pta_status_uniek] UNIQUE ([student_id], [pta_toets_id]),
+  CONSTRAINT [fk_pta_status_school_id] FOREIGN KEY ([school_id]) REFERENCES [organizations] ([id]),
+  CONSTRAINT [fk_pta_status_student_id] FOREIGN KEY ([student_id]) REFERENCES [students] ([id]),
+  CONSTRAINT [fk_pta_status_pta_toets_id] FOREIGN KEY ([pta_toets_id]) REFERENCES [pta_toetsen] ([id])
+);
+GO
+
 IF OBJECT_ID(N'dbo.ziekmeldingen', N'U') IS NULL
 CREATE TABLE [ziekmeldingen] (
   [id] uniqueidentifier NOT NULL DEFAULT NEWID(),
@@ -1575,6 +1592,30 @@ GO
 
 IF COL_LENGTH(N'dbo.pta_toetsen', N'created_at') IS NULL
 ALTER TABLE [pta_toetsen] ADD [created_at] datetimeoffset(3) NOT NULL DEFAULT SYSDATETIMEOFFSET();
+GO
+
+IF COL_LENGTH(N'dbo.pta_status', N'school_id') IS NULL
+ALTER TABLE [pta_status] ADD [school_id] uniqueidentifier NULL;
+GO
+
+IF COL_LENGTH(N'dbo.pta_status', N'student_id') IS NULL
+ALTER TABLE [pta_status] ADD [student_id] uniqueidentifier NULL;
+GO
+
+IF COL_LENGTH(N'dbo.pta_status', N'pta_toets_id') IS NULL
+ALTER TABLE [pta_status] ADD [pta_toets_id] uniqueidentifier NULL;
+GO
+
+IF COL_LENGTH(N'dbo.pta_status', N'status') IS NULL
+ALTER TABLE [pta_status] ADD [status] nvarchar(20) NULL;
+GO
+
+IF COL_LENGTH(N'dbo.pta_status', N'door') IS NULL
+ALTER TABLE [pta_status] ADD [door] uniqueidentifier NULL;
+GO
+
+IF COL_LENGTH(N'dbo.pta_status', N'updated_at') IS NULL
+ALTER TABLE [pta_status] ADD [updated_at] datetimeoffset(3) NOT NULL DEFAULT SYSDATETIMEOFFSET();
 GO
 
 IF COL_LENGTH(N'dbo.ziekmeldingen', N'school_id') IS NULL

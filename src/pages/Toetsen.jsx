@@ -10,6 +10,7 @@ import { datumKort } from '../lib/verlof'
 import AppBar from '../components/AppBar'
 import ToetsPlannen from '../components/ToetsPlannen'
 import PtaToetsenLijst from '../components/PtaToetsenLijst'
+import { maakPeriodeVan, zoekPtaToets, geplandPerPtaToets } from '../lib/pta'
 import { P } from '../lib/pagina'
 
 // Toetsen: een toetsrooster uit Excel (lijst of blokkenschema) inlezen, per
@@ -32,16 +33,51 @@ export default function Toetsen() {
   const [plannen, setPlannen] = useState(false)   // true, of een PTA-toets om te plannen
   const [weergave, setWeergave] = useState('lijst')   // lijst | pta
   const invoer = useRef(null)
+  // Voor het koppelen aan het PTA
+  const [ptaToetsen, setPtaToetsen] = useState([])
+  const [inhalen, setInhalen] = useState(new Set())
+  const [jaarDagen, setJaarDagen] = useState({ toetsweken: [], periodes: [] })
 
   useEffect(() => {
     Promise.all([
       supabase.from('students').select('id, name, klass, year, onderwijssoort, vakken, vakken_per_periode').order('name'),
       supabase.from('toetsen_import').select('*').neq('status', 'verwijderd').order('datum'),
-    ]).then(([s, t]) => {
+      supabase.from('pta_toetsen').select('*').order('volgorde'),
+      supabase.from('pta_status').select('pta_toets_id, student_id').eq('status', 'plannen'),
+    ]).then(([s, t, p, k]) => {
       setLeerlingen(s.data ?? [])
       setToetsen(t.data ?? [])
+      setPtaToetsen(p.data ?? [])
+      setInhalen(new Set((k.data ?? []).map(r => `${r.pta_toets_id}|${r.student_id}`)))
     })
   }, [n])
+
+  useEffect(() => {
+    if (!activeYear?.id) return
+    Promise.all([
+      supabase.from('spec_days').select('name, date_from, date_to').eq('school_year_id', activeYear.id).eq('type', 'toetsweek'),
+      supabase.from('school_periods').select('name, date_from, date_to, period_type, period_type_id').eq('school_year_id', activeYear.id),
+    ]).then(([tw, pr]) => setJaarDagen({ toetsweken: tw.data ?? [], periodes: pr.data ?? [] }))
+  }, [activeYear?.id])
+
+  const periodeVan = useMemo(() => maakPeriodeVan(jaarDagen.toetsweken, jaarDagen.periodes), [jaarDagen])
+
+  // PTA-toets bij elke rij zoeken (rijen zonder koppeling); per leerling hooguit één rij per PTA-toets
+  function koppelAanPta(rijen, bestaand = toetsen ?? []) {
+    const perId = Object.fromEntries(leerlingen.map(s => [s.id, s]))
+    const heeft = geplandPerPtaToets(bestaand)
+    const al = (sid) => new Set([...heeft].filter(([, set]) => set.has(sid)).map(([id]) => id))
+    const cache = {}
+    return rijen.map(r => {
+      const s = perId[r.student_id]
+      if (!s || r.pta_toets_id || !ptaToetsen.length) return r
+      const set = cache[s.id] ??= al(s.id)
+      const { id } = zoekPtaToets(r, s, ptaToetsen, { periodeVan, al: set, inhalen })
+      if (!id) return r
+      set.add(id)
+      return { ...r, pta_toets_id: id, pta: true }
+    })
+  }
 
   async function leesBestand(file) {
     if (!file) return
@@ -56,7 +92,8 @@ export default function Toetsen() {
       }
       // Al geplande toetsen voor dezelfde leerling, vak en datum blijven staan; open toetsen worden vervangen
       const gepland = (toetsen ?? []).filter(t => t.status === 'gepland')
-      const nieuw = res.toetsen.filter(t => !gepland.some(g => g.student_id && g.student_id === t.student_id && g.vak === t.vak && g.datum === t.datum))
+      const nieuw = koppelAanPta(res.toetsen.filter(t => !gepland.some(g => g.student_id && g.student_id === t.student_id && g.vak === t.vak && g.datum === t.datum)), gepland)
+      const aantalPta = nieuw.filter(t => t.pta_toets_id).length
       const openIds = (toetsen ?? []).filter(t => t.status === 'open' && t.bron !== 'handmatig').map(t => t.id)
       if (openIds.length) await supabase.from('toetsen_import').delete().in('id', openIds)
       for (let i = 0; i < nieuw.length; i += 500) {
@@ -65,7 +102,7 @@ export default function Toetsen() {
       }
       const gekoppeld = res.toetsen.filter(t => t.student_id)
       const aantalLln = new Set(gekoppeld.map(t => t.student_id)).size
-      setMelding(`${file.name}: ${gekoppeld.length} toetsen voor ${aantalLln} leerling${aantalLln === 1 ? '' : 'en'}${res.toetsen.length > gekoppeld.length ? ` (${res.toetsen.length - gekoppeld.length} zonder leerling die dit vak volgt)` : ''}. ${res.uitleg} ${res.meldingen.join(' ')}`)
+      setMelding(`${file.name}: ${gekoppeld.length} toetsen voor ${aantalLln} leerling${aantalLln === 1 ? '' : 'en'}${res.toetsen.length > gekoppeld.length ? ` (${res.toetsen.length - gekoppeld.length} zonder leerling die dit vak volgt)` : ''}${ptaToetsen.length ? `, waarvan ${aantalPta} gekoppeld aan het PTA` : ''}. ${res.uitleg} ${res.meldingen.join(' ')}`)
       setN(x => x + 1)
     } catch (e) {
       setFout(`Het bestand kon niet worden gelezen: ${e.message}`)
@@ -108,6 +145,28 @@ export default function Toetsen() {
     setN(x => x + 1)
   }
 
+  // Alle toetsen zonder PTA-koppeling alsnog koppelen
+  async function koppelAlles() {
+    setBezig('pta'); setFout(null); setMelding(null)
+    const los = (toetsen ?? []).filter(t => !t.pta_toets_id && t.student_id && t.datum)
+    const gekoppeld = koppelAanPta(los).filter(t => t.pta_toets_id)
+    const perPta = {}
+    gekoppeld.forEach(t => { (perPta[t.pta_toets_id] ??= []).push(t.id) })
+    for (const [ptaId, ids] of Object.entries(perPta)) {
+      const { error } = await supabase.from('toetsen_import').update({ pta_toets_id: ptaId, pta: true }).in('id', ids)
+      if (error) { setFout(error.message); break }
+    }
+    setBezig(null)
+    setMelding(`${gekoppeld.length} van ${los.length} toetsen gekoppeld aan het PTA.${los.length > gekoppeld.length ? ' Bij de rest weet de app niet zeker welke PTA-toets het is: kies die per toets met "PTA…".' : ''}`)
+    setN(x => x + 1)
+  }
+
+  async function zetPta(t, ptaId) {
+    const { error } = await supabase.from('toetsen_import').update({ pta_toets_id: ptaId || null, pta: ptaId ? true : t.pta }).eq('id', t.id)
+    if (error) setFout(error.message)
+    setN(x => x + 1)
+  }
+
   async function verwijder(t) {
     await supabase.from('toetsen_import').update({ status: 'verwijderd' }).eq('id', t.id)
     setN(x => x + 1)
@@ -125,6 +184,16 @@ export default function Toetsen() {
     return Object.entries(g).sort(([, a], [, b]) => (a[0].student_naam ?? '').localeCompare(b[0].student_naam ?? '', 'nl'))
   }, [zichtbaar])
   const open = (toetsen ?? []).filter(t => t.status === 'open' && t.student_id && t.datum)
+  const ptaPerId = useMemo(() => Object.fromEntries(ptaToetsen.map(t => [t.id, t])), [ptaToetsen])
+  const nietGekoppeld = ptaToetsen.length ? (toetsen ?? []).filter(t => !t.pta_toets_id && t.student_id && t.datum).length : 0
+  const heeftPerLln = useMemo(() => geplandPerPtaToets(toetsen), [toetsen])
+  // Mogelijke PTA-toetsen voor een rij zonder koppeling (voor de keuzelijst)
+  const kandidatenVoor = (t) => {
+    const s = perId[t.student_id]
+    if (!s || !ptaToetsen.length) return []
+    const al = new Set([...heeftPerLln].filter(([, set]) => set.has(s.id)).map(([id]) => id))
+    return zoekPtaToets({ vak: t.vak }, s, ptaToetsen, { al, inhalen }).kandidaten
+  }
   // Hoeveel leerlingen per gekoppelde toets
   const groepGrootte = useMemo(() => {
     const m = {}
@@ -172,6 +241,11 @@ export default function Toetsen() {
             <option value="alle">Alle</option>
           </select>
           <span style={{ flex: 1 }} />
+          {nietGekoppeld > 0 && (
+            <button style={P.knop} disabled={!!bezig || alleenBekijken} onClick={koppelAlles} title="Toetsen uit het blokkenschema aan de PTA-toetsen koppelen (op leerjaar, vak en periode)">
+              {bezig === 'pta' ? 'Bezig…' : `Koppel aan PTA (${nietGekoppeld})`}
+            </button>
+          )}
           {open.length > 0 && (
             <button style={P.knopBlauw} disabled={!!bezig} onClick={() => planAlles(open)}>
               {bezig === 'alles' ? 'Bezig…' : `Alle ${open.length} open toetsen inplannen`}
@@ -201,6 +275,20 @@ export default function Toetsen() {
                       <td style={{ ...P.td, color: '#77756F' }}>
                         {[t.onderwerp, t.lokaal ? `lokaal ${t.lokaal}` : '', t.pta ? 'PTA' : ''].filter(Boolean).join(' · ')}
                         {t.groep_id && groepGrootte[t.groep_id] > 1 && <span style={{ ...P.chip, marginLeft: 6 }} title="Gekoppelde toets: deze leerlingen maken dezelfde toets">🔗 {groepGrootte[t.groep_id]} lln</span>}
+                        {t.pta_toets_id && ptaPerId[t.pta_toets_id] ? (
+                          <span style={{ ...P.chip, marginLeft: 6, background: '#E5EFF6', color: '#1F4E6B' }} title={`PTA: ${ptaPerId[t.pta_toets_id].code} ${ptaPerId[t.pta_toets_id].omschrijving ?? ''}`}>
+                            PTA {ptaPerId[t.pta_toets_id].code}
+                            {!alleenBekijken && <button style={S.chipX} onClick={() => zetPta(t, null)} aria-label="PTA-koppeling weghalen" title="PTA-koppeling weghalen">✕</button>}
+                          </span>
+                        ) : !alleenBekijken && t.student_id && (() => {
+                          const k = kandidatenVoor(t)
+                          return k.length > 0 && (
+                            <select style={S.ptaKies} value="" onChange={e => zetPta(t, e.target.value)} aria-label={`PTA-toets kiezen voor ${t.vak}`}>
+                              <option value="">PTA…</option>
+                              {k.map(x => <option key={x.id} value={x.id}>{x.code} {x.omschrijving}{x.periode ? ` (per ${x.periode})` : ''}</option>)}
+                            </select>
+                          )
+                        })()}
                         {t.docent_email && <span style={{ ...P.chip, marginLeft: 6 }} title={`Agenda-uitnodiging voor ${t.docent_email}`}>✉ {t.docent_email.split('@')[0]}</span>}
                       </td>
                       <td style={{ ...P.td, textAlign: 'right', whiteSpace: 'nowrap' }}>
@@ -233,5 +321,7 @@ export default function Toetsen() {
 const S = {
   schakel: { display: 'inline-flex', alignSelf: 'flex-start', background: '#EDEBE7', borderRadius: 999, padding: 3, gap: 2 },
   schakelKnop: { border: 0, background: 'transparent', borderRadius: 999, padding: '6px 16px', fontSize: 13.5, fontWeight: 600, color: '#55534E', cursor: 'pointer', fontFamily: 'inherit' },
+  chipX: { border: 0, background: 'none', cursor: 'pointer', color: '#226A95', marginLeft: 4, fontSize: 11, padding: 0 },
+  ptaKies: { marginLeft: 6, fontSize: 12, padding: '2px 6px', border: '1.5px dashed #BFDBEE', borderRadius: 999, background: '#fff', color: '#1F4E6B', fontFamily: 'inherit', maxWidth: 220 },
   schakelAan: { background: '#fff', color: '#1E1F22', boxShadow: '0 1px 2px rgba(0,0,0,0.08)' },
 }

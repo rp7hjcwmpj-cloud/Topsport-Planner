@@ -451,6 +451,20 @@ export const TABLES = {
     },
   },
 
+  // Per leerling: wat er met een PTA-toets uit een eerder schooljaar is
+  // (gemaakt = vorig jaar al gemaakt, plannen = moet nog gepland worden)
+  pta_status: {
+    cols: {
+      id: { type: 'uuid', pk: true, def: 'uuid' },
+      school_id: { type: 'uuid', req: true, ref: 'organizations', noCascade: true },
+      student_id: { type: 'uuid', req: true, ref: 'students', uniq: 'pta_status_uniek' },
+      pta_toets_id: { type: 'uuid', req: true, ref: 'pta_toetsen', uniq: 'pta_status_uniek' },
+      status: { type: 'text', req: true, len: 20 },
+      door: { type: 'uuid' },
+      updated_at: { type: 'ts', req: true, def: 'now' },
+    },
+  },
+
   // ── Uit de weekplanning-app ─────────────────────────────────────────────
 
   // Ziekmeldingen: hele dagen

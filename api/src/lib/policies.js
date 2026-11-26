@@ -267,6 +267,12 @@ export const POLICIES = {
   // Gegenereerd via pta_opslaan; losse correcties mogen met het recht Instellingen
   pta_toetsen: schoolTabel({ lees: medewerker, schrijf: (ctx, op) => op !== 'insert' && instellingen(ctx), protect: ['document_id', 'leerjaar'] }),
 
+  pta_status: leerlingTabel({
+    lees: plannerLezen,
+    schrijf: (ctx, op, row) => plannerSchrijven(ctx) && (op === 'delete' || ['gemaakt', 'plannen'].includes(row?.status)),
+    force: (ctx, op) => ({ door: ctx.user?.id ?? null, updated_at: nowIso(), ...(op === 'insert' ? { school_id: ctx.school } : {}) }),
+  }),
+
   toetsen_import: schoolTabel({ lees: plannerSchrijven, schrijf: plannerSchrijven }),
 
   zermelo_instellingen: schoolTabel({

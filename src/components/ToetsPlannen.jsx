@@ -51,7 +51,8 @@ export default function ToetsPlannen({ leerlingen, toetsen: toetsenProp, beginLe
   const [lokaal, setLokaal]       = useState('')
   const [pta, setPta]             = useState(!!ptaToets)
   const [ptaToetsId, setPtaToetsId] = useState(ptaToets?.id ?? null)
-  const [ptaToetsen, setPtaToetsen] = useState([])        // PTA-toetsen van dit schooljaar
+  const [ptaToetsen, setPtaToetsen] = useState([])        // PTA-toetsen
+  const [inhalen, setInhalen]     = useState(new Set())   // "pta_toets_id|student_id": uit vorig jaar, nog plannen
   const [ptaGepland, setPtaGepland] = useState(new Map()) // pta_toets_id → Set(student_id)
   const [docent, setDocent]       = useState('')
   const [uitnodiging, setUitnodiging] = useState(true)
@@ -71,8 +72,10 @@ export default function ToetsPlannen({ leerlingen, toetsen: toetsenProp, beginLe
         setLengtes(d && !data.some(l => l.minuten === d) ? [...data, { naam: `${d} min`, minuten: d }] : data)
         setMinuten(m => data.some(l => l.minuten === m) || m === d ? m : data[0].minuten)
       })
-    supabase.from('pta_toetsen').select('*').eq('dit_jaar', true).order('volgorde')
+    supabase.from('pta_toetsen').select('*').order('volgorde')
       .then(({ data }) => setPtaToetsen(data ?? []))
+    supabase.from('pta_status').select('pta_toets_id, student_id').eq('status', 'plannen')
+      .then(({ data }) => setInhalen(new Set((data ?? []).map(r => `${r.pta_toets_id}|${r.student_id}`))))
     supabase.from('toetsen_import').select('student_id, pta_toets_id, status').not('pta_toets_id', 'is', null)
       .then(({ data }) => setPtaGepland(geplandPerPtaToets(data)))
     supabase.rpc('toets_ontvangers', { p_school: effectiveSchoolId })
@@ -107,19 +110,23 @@ export default function ToetsPlannen({ leerlingen, toetsen: toetsenProp, beginLe
 
   // ── PTA: toetsen van dit vak en leerjaar die nog niet (voor iedereen) gepland zijn ──
   const gekozenPta = ptaToetsen.find(t => t.id === ptaToetsId) ?? (ptaToets?.id === ptaToetsId ? ptaToets : null)
+  // Moet deze leerling deze PTA-toets nog maken? (dit schooljaar, of uit vorig jaar met "nog plannen")
+  const hoortBij = (t, s) => leerjaarVan(s) === t.leerjaar && (t.dit_jaar || inhalen.has(`${t.id}|${s.id}`))
   const ptaVoorstellen = useMemo(() => {
     if (!vak || !gekozenLln.length || ptaToetsId) return []
     return ptaToetsen
       .filter(t => gelijk(t.vak, vak))
-      .map(t => ({ t, nogNiet: gekozenLln.filter(s => leerjaarVan(s) === t.leerjaar && !ptaGepland.get(t.id)?.has(s.id)) }))
+      .map(t => ({ t, nogNiet: gekozenLln.filter(s => hoortBij(t, s) && !ptaGepland.get(t.id)?.has(s.id)) }))
       .filter(x => x.nogNiet.length)
       .sort((a, b) => (a.t.periode ?? 9) - (b.t.periode ?? 9) || (a.t.volgorde ?? 0) - (b.t.volgorde ?? 0))
-  }, [vak, gekozenLln, ptaToetsId, ptaToetsen, ptaGepland])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [vak, gekozenLln, ptaToetsId, ptaToetsen, ptaGepland, inhalen])
   // Bij een gekozen PTA-toets: wie hem al heeft, en wie hem nog moet maken
   const alGepland = gekozenPta ? gekozenLln.filter(s => ptaGepland.get(gekozenPta.id)?.has(s.id)) : []
   const ptaNogTeDoen = useMemo(() => !gekozenPta ? [] : leerlingen.filter(s => !gekozen.includes(s.id)
-    && leerjaarVan(s) === gekozenPta.leerjaar && volgtVak(s, gekozenPta.vak) && !ptaGepland.get(gekozenPta.id)?.has(s.id)),
-  [gekozenPta, leerlingen, gekozen, ptaGepland])
+    && hoortBij(gekozenPta, s) && volgtVak(s, gekozenPta.vak) && !ptaGepland.get(gekozenPta.id)?.has(s.id)),
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  [gekozenPta, leerlingen, gekozen, ptaGepland, inhalen])
 
   function kiesPta(t) {
     setPtaToetsId(t.id)

@@ -5,7 +5,7 @@ import { klasTekst } from '../lib/leerling'
 import { datumKort } from '../lib/verlof'
 import { STANDAARD_LENGTES, bewaarToets, toetsNotitie, naarMinuten, naarTijd, naarTijdVeld, urenVoorToets } from '../lib/toets'
 import { P } from '../lib/pagina'
-import { leerjaarVan, vakkenVan, volgtVak, ptaOnderwerp, ptaDetails, geplandPerPtaToets } from '../lib/pta'
+import { leerjaarVan, vakkenVan, ptaOnderwerp, ptaDetails, geplandPerPtaToets } from '../lib/pta'
 
 /**
  * Eén toets met de hand plannen, voor één of meer leerlingen.
@@ -42,7 +42,6 @@ export default function ToetsPlannen({ leerlingen, toetsen: toetsenProp, beginLe
   const [eigenToetsen, setEigenToetsen] = useState([])
   const toetsen = toetsenProp ?? eigenToetsen
   const [zoek, setZoek]           = useState('')
-  const [klas, setKlas]           = useState('')
   const [vak, setVak]             = useState(ptaToets?.vak ?? '')
   const [onderwerp, setOnderwerp] = useState(ptaToets ? ptaOnderwerp(ptaToets) : '')
   const [datum, setDatum]         = useState(vandaagIso())
@@ -88,7 +87,6 @@ export default function ToetsPlannen({ leerlingen, toetsen: toetsenProp, beginLe
   }, [effectiveSchoolId])
 
   const perId = useMemo(() => Object.fromEntries(leerlingen.map(s => [s.id, s])), [leerlingen])
-  const klassen = useMemo(() => [...new Set(leerlingen.map(s => s.klass).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'nl', { numeric: true })), [leerlingen])
   const gekozenLln = gekozen.map(id => perId[id]).filter(Boolean)
 
   // Vakkeuze: de vakken van de gekozen leerlingen eerst, daarna de vaste lijst
@@ -104,9 +102,6 @@ export default function ToetsPlannen({ leerlingen, toetsen: toetsenProp, beginLe
     return leerlingen.filter(s => !gekozen.includes(s.id) && ((s.name ?? '').toLowerCase().includes(q) || (s.klass ?? '').toLowerCase().includes(q))).slice(0, 8)
   }, [zoek, leerlingen, gekozen])
 
-  // Leerlingen van de gekozen klas (en met het vak, als dat al gekozen is)
-  const klasLln = useMemo(() => !klas ? [] : leerlingen.filter(s => s.klass === klas && !gekozen.includes(s.id)
-    && (!vak || vakkenVan(s).some(v => gelijk(v, vak)))), [klas, vak, leerlingen, gekozen])
 
   // ── PTA: toetsen van dit vak en leerjaar die nog niet (voor iedereen) gepland zijn ──
   const gekozenPta = ptaToetsen.find(t => t.id === ptaToetsId) ?? (ptaToets?.id === ptaToetsId ? ptaToets : null)
@@ -121,12 +116,8 @@ export default function ToetsPlannen({ leerlingen, toetsen: toetsenProp, beginLe
       .sort((a, b) => (a.t.periode ?? 9) - (b.t.periode ?? 9) || (a.t.volgorde ?? 0) - (b.t.volgorde ?? 0))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [vak, gekozenLln, ptaToetsId, ptaToetsen, ptaGepland, inhalen])
-  // Bij een gekozen PTA-toets: wie hem al heeft, en wie hem nog moet maken
+  // Bij een gekozen PTA-toets: wie hem al heeft
   const alGepland = gekozenPta ? gekozenLln.filter(s => ptaGepland.get(gekozenPta.id)?.has(s.id)) : []
-  const ptaNogTeDoen = useMemo(() => !gekozenPta ? [] : leerlingen.filter(s => !gekozen.includes(s.id)
-    && hoortBij(gekozenPta, s) && volgtVak(s, gekozenPta.vak) && !ptaGepland.get(gekozenPta.id)?.has(s.id)),
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  [gekozenPta, leerlingen, gekozen, ptaGepland, inhalen])
 
   function kiesPta(t) {
     setPtaToetsId(t.id)
@@ -268,8 +259,8 @@ export default function ToetsPlannen({ leerlingen, toetsen: toetsenProp, beginLe
             ))}
           </div>
           <div style={S.rij}>
-            <div style={{ position: 'relative', flex: '2 1 220px' }}>
-              <input style={S.input} value={zoek} onChange={e => setZoek(e.target.value)} placeholder="Zoek leerling op naam of klas…" aria-label="Leerling zoeken" />
+            <div style={{ position: 'relative', flex: '1 1 220px' }}>
+              <input style={S.input} value={zoek} onChange={e => setZoek(e.target.value)} placeholder="Leerling toevoegen: zoek op naam…" aria-label="Leerling zoeken" />
               {hits.length > 0 && (
                 <div style={S.lijst}>
                   {hits.map(s => (
@@ -280,15 +271,6 @@ export default function ToetsPlannen({ leerlingen, toetsen: toetsenProp, beginLe
                 </div>
               )}
             </div>
-            <select style={{ ...S.input, flex: '1 1 120px' }} value={klas} onChange={e => setKlas(e.target.value)} aria-label="Klas">
-              <option value="">Hele klas toevoegen…</option>
-              {klassen.map(k => <option key={k} value={k}>{k}</option>)}
-            </select>
-            {klas && (
-              <button type="button" style={P.knop} disabled={!klasLln.length} onClick={() => { setGekozen(g => [...g, ...klasLln.map(s => s.id)]); setKlas('') }}>
-                {klasLln.length ? `+ ${klasLln.length} leerling${klasLln.length === 1 ? '' : 'en'}${vak ? ` met ${vak}` : ''}` : 'Niemand toe te voegen'}
-              </button>
-            )}
           </div>
         </section>
 
@@ -312,11 +294,6 @@ export default function ToetsPlannen({ leerlingen, toetsen: toetsenProp, beginLe
               <button type="button" style={{ ...P.knop, padding: '3px 10px' }} onClick={() => setPtaToetsId(null)}>Geen PTA-toets</button>
             </div>
             {alGepland.length > 0 && <span style={{ color: '#9A3412' }}>Let op: al gepland voor {alGepland.map(s => s.name).join(', ')}.</span>}
-            {ptaNogTeDoen.length > 0 && (
-              <button type="button" style={{ ...P.knop, alignSelf: 'flex-start', padding: '4px 12px' }} onClick={() => setGekozen(g => [...g, ...ptaNogTeDoen.map(s => s.id)])}>
-                + {ptaNogTeDoen.length} andere leerling{ptaNogTeDoen.length === 1 ? '' : 'en'} uit {gekozenPta.leerjaar} met {gekozenPta.vak} die deze toets nog niet hebben
-              </button>
-            )}
           </div>
         ) : ptaVoorstellen.length > 0 && (
           <div style={S.ptaVoorstel}>

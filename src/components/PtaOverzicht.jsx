@@ -3,6 +3,7 @@ import { supabase } from '../lib/supabase'
 import { useAuth } from '../contexts/AuthContext'
 import { useSchoolYear } from '../contexts/SchoolYearContext'
 import { datumKort } from '../lib/verlof'
+import { ruimToetsenlijstOp } from '../lib/toets'
 import { leerjaarVan, vakkenVan, volgtVak, ptaDetails } from '../lib/pta'
 import Icoon from './Icoon'
 import ToetsPlannen from './ToetsPlannen'
@@ -49,8 +50,11 @@ export default function PtaOverzicht({ student, leerlingen, onClose, inline = fa
       supabase.from('pta_toetsen').select('*').eq('leerjaar', leerjaar).order('volgorde'),
       supabase.from('toetsen_import').select('*').eq('student_id', student.id).neq('status', 'verwijderd'),
       supabase.from('pta_status').select('pta_toets_id, status').eq('student_id', student.id),
-    ]).then(([p, t, k]) => {
-      setPta(p.data ?? []); setRijen(t.data ?? [])
+    ]).then(async ([p, t, k]) => {
+      // Geplande toetsen die niet meer in de planner staan, tellen niet als gepland
+      const gepland = (t.data ?? []).filter(r => r.pta_toets_id && r.status === 'gepland')
+      const weg = new Set(await ruimToetsenlijstOp(student.id, gepland.map(r => r.gepland_datum)))
+      setPta(p.data ?? []); setRijen((t.data ?? []).filter(r => !weg.has(r.id)))
       setKeuzes(new Map((k.data ?? []).map(r => [r.pta_toets_id, r.status])))
     })
   }, [leerjaar, student.id, n])

@@ -13,8 +13,7 @@ import { VERLOF_GEWIJZIGD } from '../lib/verlof'
 import ToetsPlannen from '../components/ToetsPlannen'
 import ToetsModal from '../components/ToetsModal'
 import HuiswerkBalk, { useHuiswerk } from '../components/HuiswerkBalk'
-import { ZiekModal } from '../components/ZiekTegel'
-import { leesToetsNotitie, toetsDeel, toetsTijdTekst, slotTijden } from '../lib/toets'
+import { leesToetsNotitie, toetsDeel, toetsTijdTekst, slotTijden, ruimToetsenlijstOp } from '../lib/toets'
 import {
   MORNING_SLOTS, SCHOOL_SLOTS, EVENING_SLOTS, DAYS, COLORS, COLOR_ORDER,
   getMonday, addDays, formatDate, getWeekDates, getWeekNumber,
@@ -95,11 +94,8 @@ export default function WeekView() {
   const [showVerlof, setShowVerlof] = useState(false)
   const [verlofTik, setVerlofTik]   = useState(0)
   const magVerlofAanvragen = userRole?.role === 'leerling' && !!userRole?.student_id
-  // Ziek melden vanuit de planner (weekplanning-app)
-  const magZiekMelden = heeftRecht('ziek_melden')
-  const magVerlofInvoeren = heeftRecht('verlof_beoordelen')
-  const [toonVerlofNamens, setToonVerlofNamens] = useState(false)
-  const [toonZiek, setToonZiek] = useState(false)
+  // Ziek melden gebeurt op het dashboard; de planner toont alleen de ziekmelding
+  // Verlof invoeren voor een leerling (coach, coördinator) gebeurt op het dashboard
   useEffect(() => {
     const herlaad = () => setVerlofTik(t => t + 1)
     window.addEventListener(VERLOF_GEWIJZIGD, herlaad)
@@ -322,6 +318,8 @@ export default function WeekView() {
           .eq('student_id', studentId).eq('date', date).eq('slot_id', slotId)
         if (error) throw error
       }
+      // Een toets overschreven of gewist: de toetsenlijst bijwerken als de toets helemaal weg is
+      if (wasToets) await ruimToetsenlijstOp(studentId, [date])
     } catch (err) {
       console.error('Opslaan mislukt:', err)
       // Revert optimistische update bij fout
@@ -1143,6 +1141,13 @@ export default function WeekView() {
                   <span style={S.toetsKaartLabel}>Toets</span>
                   <span style={S.toetsKaartTijd}>{tijd}</span>
                   {info?.pta && <span style={S.toetsKaartPta}>PTA</span>}
+                  {editable && (
+                    <button type="button" style={{ ...S.toetsKaartPotlood, ...(info?.pta ? {} : { marginLeft: 'auto' }) }}
+                      onClick={() => setToetsVoor({ date: k.ds, slot: k.eerste })}
+                      title="Toets wijzigen of herplannen" aria-label={`Toets ${info?.vak ?? ''} wijzigen of herplannen`}>
+                      <Icoon naam="potlood" kleur="#856404" size={13} />
+                    </button>
+                  )}
                 </div>
                 <div style={{ ...S.toetsKaartVak, ...(ruim ? {} : { whiteSpace: 'nowrap' }) }}>
                   {info ? <><b>{info.vak}</b>{info.onderwerp ? ` – ${info.onderwerp}` : ''}</> : (k.entry.note ?? '')}
@@ -1173,14 +1178,6 @@ export default function WeekView() {
               {magVerlofAanvragen && (
                 <button type="button" onClick={() => setShowVerlof(true)} style={S.icoonBtn}
                   title="Verlof aanvragen" aria-label="Verlof aanvragen"><Icoon naam="hand" kleur="#2D82B5" /></button>
-              )}
-              {magVerlofInvoeren && selectedStu && !alleenBekijken && (
-                <button type="button" onClick={() => setToonVerlofNamens(true)} style={S.icoonBtn}
-                  title={`Verlof invoeren voor ${selectedStu.name}`} aria-label="Verlof invoeren"><Icoon naam="hand" kleur="#2D82B5" /></button>
-              )}
-              {magZiekMelden && selectedStu && !alleenBekijken && (
-                <button type="button" onClick={() => setToonZiek(true)} style={S.icoonBtn}
-                  title={`${selectedStu.name} ziek melden`} aria-label="Ziek melden"><Icoon naam="afmelding" kleur="#2D82B5" /></button>
               )}
               {/* Weekplanning printen (kies welke leerlingen) */}
               {viewMode === 'week' && students.length > 0 && (
@@ -1229,16 +1226,7 @@ export default function WeekView() {
         />
       )}
 
-      {toonVerlofNamens && selectedStu && (
-        <VerlofAanvraagModal leerling={selectedStu} schoolId={effectiveSchoolId} namens
-          onClose={() => { setToonVerlofNamens(false); setVerlofTik(t => t + 1) }} />
-      )}
 
-      {/* ══ Ziek melden ══════════════════════════════════════════════════ */}
-      {toonZiek && selectedStu && (
-        <ZiekModal leerlingen={[selectedStu]} meldingen={ziek} leerlingId={selectedStu.id}
-          onClose={() => setToonZiek(false)} onKlaar={() => { setToonZiek(false); setVerlofTik(t => t + 1) }} />
-      )}
 
       {/* ══ Verlof aanvragen (leerling) ════════════════════════════════════ */}
       {showVerlof && (
@@ -2137,6 +2125,10 @@ const S = {
   toetsKaartLabel: { fontSize: 10, fontWeight: 800, color: '#856404', textTransform: 'uppercase', letterSpacing: '0.04em' },
   toetsKaartTijd: { fontSize: 10, fontWeight: 600, color: '#856404', whiteSpace: 'nowrap' },
   toetsKaartPta: { fontSize: 9, fontWeight: 800, color: '#fff', background: '#2D82B5', borderRadius: 4, padding: '0 4px', marginLeft: 'auto' },
+  toetsKaartPotlood: {
+    border: '1px solid #F3D27A', background: '#fff', borderRadius: 6, width: 22, height: 20, padding: 0, flexShrink: 0,
+    display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer',
+  },
   toetsKaartVak: { fontSize: 11, color: '#3D2F00', lineHeight: 1.25, overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 },
   noteLabel: {
     fontSize: 10, color: '#555', fontStyle: 'italic', paddingLeft: 6,

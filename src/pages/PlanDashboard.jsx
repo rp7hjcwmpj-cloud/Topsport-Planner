@@ -12,6 +12,7 @@ import GroepsWijziging from '../components/GroepsWijziging'
 import Toetslokaal from '../components/Toetslokaal'
 import { leerlingFilter } from '../lib/toegang'
 import ZiekTegel from '../components/ZiekTegel'
+import VerlofAanvraagModal from '../components/VerlofAanvraagModal'
 import logoPlanit from '../assets/logo-planit.png'
 import { Plus } from 'lucide-react'
 import './PlanDashboard.css'
@@ -106,6 +107,7 @@ export default function PlanDashboard({ role, isAdmin, isEnabled, navigate, onBa
   const magLesplanners = heeftRecht('lesplanners')
   const [verlof, setVerlof] = useState([])
   const [toonGroep, setToonGroep] = useState(false)   // planning van meerdere leerlingen wijzigen
+  const [verlofVoor, setVerlofVoor] = useState(null)  // null | 'kies' | leerling: verlof invoeren namens de leerling
   const [ververs, setVervers] = useState(0)
   const [toonToetslokaal, setToonToetslokaal] = useState(false)
   // Aanwezigheid die de coach doorgeeft: per leerling true (geweest) of false (niet geweest)
@@ -447,6 +449,11 @@ export default function PlanDashboard({ role, isAdmin, isEnabled, navigate, onBa
                   <p>Aanvragen en toetsen herplannen</p>
                 </div>
                 {verlof.length > 0 && <span className="pn-num">{verlof.length}</span>}
+                {/* Verlof invoeren voor een leerling (meteen goedgekeurd) */}
+                <button type="button" className="pn-plus" onClick={() => setVerlofVoor('kies')}
+                  title="Verlof invoeren voor een leerling" aria-label="Verlof invoeren voor een leerling">
+                  <Icoon naam="hand" kleur="currentColor" size={15} />
+                </button>
                 {/* Planning van een club, team of losse leerlingen in één keer wijzigen */}
                 {magGroep && (
                   <button type="button" className="pn-plus" onClick={() => setToonGroep(true)}
@@ -475,6 +482,15 @@ export default function PlanDashboard({ role, isAdmin, isEnabled, navigate, onBa
         </section>
 
       </div>
+
+      {verlofVoor === 'kies' && (
+        <KiesLeerling leerlingen={leerlingen} titel="Verlof invoeren voor…"
+          onKies={s => setVerlofVoor(s)} onClose={() => setVerlofVoor(null)} />
+      )}
+      {verlofVoor && verlofVoor !== 'kies' && (
+        <VerlofAanvraagModal leerling={verlofVoor} schoolId={effectiveSchoolId} namens
+          onClose={() => { setVerlofVoor(null); setVervers(n => n + 1) }} />
+      )}
 
       {toonToetslokaal && (
         <Toetslokaal schoolId={effectiveSchoolId}
@@ -522,4 +538,47 @@ function DocentVak({ d, persoonlijk }) {
       )}
     </span>
   )
+}
+
+// Een leerling kiezen (voor Verlof invoeren): zoeken op naam of klas
+function KiesLeerling({ leerlingen, titel, onKies, onClose }) {
+  const [zoek, setZoek] = useState('')
+  const q = zoek.trim().toLowerCase()
+  const lijst = [...leerlingen]
+    .filter(s => !q || (s.name ?? '').toLowerCase().includes(q) || (s.klass ?? '').toLowerCase().includes(q))
+    .sort((a, b) => (a.name ?? '').localeCompare(b.name ?? '', 'nl'))
+  useEffect(() => {
+    const esc = (e) => { if (e.key === 'Escape') onClose() }
+    window.addEventListener('keydown', esc)
+    return () => window.removeEventListener('keydown', esc)
+  }, [onClose])
+  return (
+    <div style={KL.overlay} onClick={onClose}>
+      <div style={KL.venster} onClick={e => e.stopPropagation()} role="dialog" aria-label={titel}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+          <h2 style={{ fontSize: 17, fontWeight: 700, margin: 0 }}>{titel}</h2>
+          <button type="button" style={KL.sluit} onClick={onClose} aria-label="Sluiten"><Icoon naam="sluit" /></button>
+        </div>
+        <input style={KL.input} value={zoek} onChange={e => setZoek(e.target.value)} placeholder="Zoek op naam of klas…" autoFocus aria-label="Leerling zoeken" />
+        <div style={KL.lijst}>
+          {lijst.map(s => (
+            <button key={s.id} type="button" style={KL.item} onClick={() => onKies(s)}>
+              <span style={{ fontWeight: 600 }}>{s.name}</span>
+              {klasTekst(s) && <span style={{ color: '#77756F', fontSize: 12.5 }}>{klasTekst(s)}</span>}
+            </button>
+          ))}
+          {lijst.length === 0 && <p style={{ margin: 0, padding: 12, color: '#77756F', fontSize: 13.5 }}>Geen leerlingen gevonden.</p>}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+const KL = {
+  overlay: { position: 'fixed', inset: 0, background: 'rgba(30,31,34,0.35)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '48px 16px', zIndex: 200 },
+  venster: { background: '#fff', borderRadius: 14, boxShadow: '0 10px 40px rgba(0,0,0,0.18)', width: 'min(420px, 100%)', padding: '18px 20px', display: 'flex', flexDirection: 'column', gap: 12, boxSizing: 'border-box' },
+  sluit: { border: 0, background: 'none', cursor: 'pointer', color: '#77756F', padding: 4 },
+  input: { padding: '8px 12px', border: '1.5px solid #E7E4DE', borderRadius: 8, fontSize: 14, fontFamily: 'inherit', boxSizing: 'border-box', width: '100%' },
+  lijst: { maxHeight: 360, overflowY: 'auto', border: '1px solid #EDEBE7', borderRadius: 10 },
+  item: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, width: '100%', textAlign: 'left', border: 0, borderBottom: '1px solid #F0EEE9', background: '#fff', padding: '9px 12px', cursor: 'pointer', fontFamily: 'inherit', fontSize: 14 },
 }

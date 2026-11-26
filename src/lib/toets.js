@@ -161,6 +161,25 @@ export async function bewaarToets({ studentId, datum, bestaandSlotId, begin, min
   return { slotId: uren[0].id }
 }
 
+// Toetsenlijst (toetsen_import) gelijk houden met de planner: een geplande toets
+// waarvan op die dag geen toets (van dat vak) meer in de planner staat, is
+// verwijderd. Geeft de ids terug die niet meer gepland zijn (ook als de
+// gebruiker de lijst niet mag aanpassen, zodat het scherm toch klopt).
+export async function ruimToetsenlijstOp(studentId, datums) {
+  const dagen = [...new Set((datums ?? []).filter(Boolean))]
+  if (!studentId || !dagen.length) return []
+  const [{ data: rijen }, { data: uren }] = await Promise.all([
+    supabase.from('toetsen_import').select('id, vak, gepland_datum').eq('student_id', studentId).eq('status', 'gepland').in('gepland_datum', dagen),
+    supabase.from('schedule_entries').select('date, note').eq('student_id', studentId).eq('color', 'yellow').in('date', dagen),
+  ])
+  if (!rijen?.length) return []
+  const gelijk = (a, b) => String(a ?? '').trim().toLowerCase() === String(b ?? '').trim().toLowerCase()
+  const weg = rijen.filter(r => !(uren ?? []).some(u => u.date === r.gepland_datum
+    && (() => { const n = leesToetsNotitie(u.note); return !n || gelijk(n.vak, r.vak) })())).map(r => r.id)
+  if (weg.length) await supabase.from('toetsen_import').update({ status: 'verwijderd' }).in('id', weg)
+  return weg
+}
+
 // Toets verwijderen: elk uur krijgt de status van vóór de toets terug
 export async function verwijderToets({ studentId, datum, slotId }) {
   const dag = await laadDag(studentId, datum)

@@ -576,6 +576,7 @@ CREATE TABLE [toetsen_import] (
   [pta] bit NULL,
   [docent_email] nvarchar(320) NULL,
   [pta_toets_id] uniqueidentifier NULL,
+  [periode] int NULL,
   [created_at] datetimeoffset(3) NOT NULL DEFAULT SYSDATETIMEOFFSET(),
   CONSTRAINT [pk_toetsen_import] PRIMARY KEY ([id]),
   CONSTRAINT [fk_toetsen_import_school_id] FOREIGN KEY ([school_id]) REFERENCES [organizations] ([id]),
@@ -1764,6 +1765,10 @@ GO
 
 IF COL_LENGTH(N'dbo.toetsen_import', N'pta_toets_id') IS NULL
 ALTER TABLE [toetsen_import] ADD [pta_toets_id] uniqueidentifier NULL;
+GO
+
+IF COL_LENGTH(N'dbo.toetsen_import', N'periode') IS NULL
+ALTER TABLE [toetsen_import] ADD [periode] int NULL;
 GO
 
 IF COL_LENGTH(N'dbo.toetsen_import', N'created_at') IS NULL

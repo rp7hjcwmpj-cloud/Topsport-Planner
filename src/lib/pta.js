@@ -1,4 +1,5 @@
 // PTA-toetsen in de app (tabel pta_toetsen, gegenereerd uit de PTA-PDF's).
+import { vakDelen } from './toetsimport'
 
 // Leerjaar van een leerling zoals bij de PTA's: T3, T4, H4, H5, V4, V5, V6
 export function leerjaarVan(s) {
@@ -49,7 +50,8 @@ export function geplandPerPtaToets(toetsenImport) {
 const norm = (v) => String(v ?? '').toLowerCase().replace(/[\s/\-.]/g, '')
 
 // Periode van een datum: de hoeveelste toetsweek van het jaar (blokkenschema),
-// anders de schoolperiode waarin de datum valt ("Periode 2" of de volgorde).
+// anders de schoolperiode waarin de datum valt ("Periode 2" of de volgorde),
+// anders de eerstvolgende toetsweek.
 export function maakPeriodeVan(toetsweken = [], periodes = []) {
   const tw = [...toetsweken].filter(t => t.date_from).sort((a, b) => a.date_from.localeCompare(b.date_from))
   const pr = [...periodes].filter(p => p.date_from && p.date_to).sort((a, b) => a.date_from.localeCompare(b.date_from))
@@ -59,7 +61,13 @@ export function maakPeriodeVan(toetsweken = [], periodes = []) {
     const w = tw.findIndex(t => datum >= t.date_from && datum <= (t.date_to ?? t.date_from))
     if (w >= 0) return nummer(tw[w].name, w)
     const p = pr.find(x => datum >= x.date_from && datum <= x.date_to)
-    if (!p) return null
+    if (!p) {
+      // Buiten een periode: de eerstvolgende toetsweek (die sluit de periode af), anders de laatste
+      if (!tw.length) return null
+      const volgende = tw.findIndex(t => datum <= (t.date_to ?? t.date_from))
+      const i = volgende >= 0 ? volgende : tw.length - 1
+      return nummer(tw[i].name, i)
+    }
     const zelfdeSoort = pr.filter(x => (x.period_type_id ?? x.period_type) === (p.period_type_id ?? p.period_type))
     return nummer(p.name, zelfdeSoort.indexOf(p))
   }
@@ -75,7 +83,7 @@ export function maakPeriodeVan(toetsweken = [], periodes = []) {
 export function zoekPtaToets(rij, leerling, ptaToetsen, { periodeVan, al = new Set(), inhalen = new Set() } = {}) {
   const lj = leerjaarVan(leerling)
   if (!lj) return { id: null, kandidaten: [] }
-  const delen = String(rij.vak ?? '').split(/[/,&]|(?:\s+en\s+)/i).map(norm).filter(Boolean)
+  const delen = vakDelen(rij.vak)
   let k = ptaToetsen.filter(t => t.leerjaar === lj
     && (delen.includes(norm(t.vak)) || delen.includes(norm(t.vak_naam)))
     && volgtVak(leerling, t.vak)
@@ -96,6 +104,13 @@ export function zoekPtaToets(rij, leerling, ptaToetsen, { periodeVan, al = new S
   k = k.filter(t => t.periode === p)
   let r = een(k)
   if (r) return r
+  // Toevoeging bij het vak: "Fa sv." = schrijfvaardigheid, "En lv" = leesvaardigheid …
+  const soorten = { sv: /schrijf/i, lv: /lees/i, kl: /kijk|luister/i, kluv: /kijk|luister/i, po: /praktisch|^po\b|\bpo\b/i, mon: /mondeling|spreek|gesprek/i }
+  const extra = String(rij.vak ?? '').toLowerCase().match(/\b(sv|lv|kluv|kl|po|mon)\b/)
+  if (extra) {
+    r = een(k.filter(t => soorten[extra[1]].test(`${t.omschrijving ?? ''} ${t.soort ?? ''} ${t.wijze ?? ''}`)))
+    if (r) return r
+  }
   // 3. In een toetsweek: de schriftelijke toetsen
   const schriftelijk = k.filter(t => /schrift|toets/i.test(`${t.wijze ?? ''} ${t.soort ?? ''}`) && !/praktische|handelings|mondeling|presentatie/i.test(`${t.soort ?? ''} ${t.wijze ?? ''}`))
   r = een(schriftelijk)

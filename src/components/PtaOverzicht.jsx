@@ -27,7 +27,8 @@ const STATUS = {
 
 }
 
-export default function PtaOverzicht({ student, leerlingen, onClose }) {
+// inline: op de pagina (Toetsen → PTA-toetsen met een leerling gekozen) in plaats van als venster
+export default function PtaOverzicht({ student, leerlingen, onClose, inline = false }) {
   const { heeftRecht } = useAuth()
   const { alleenBekijken } = useSchoolYear()
   const magPlannen = heeftRecht('planner_bewerken') && !alleenBekijken
@@ -55,10 +56,11 @@ export default function PtaOverzicht({ student, leerlingen, onClose }) {
   }, [leerjaar, student.id, n])
 
   useEffect(() => {
+    if (inline) return
     const esc = (e) => { if (e.key === 'Escape' && !plannen) onClose() }
     window.addEventListener('keydown', esc)
     return () => window.removeEventListener('keydown', esc)
-  }, [plannen, onClose])
+  }, [plannen, onClose, inline])
 
   // Per PTA-toets van een vak dat de leerling volgt: de status
   const toetsen = useMemo(() => {
@@ -109,14 +111,14 @@ export default function PtaOverzicht({ student, leerlingen, onClose }) {
   const nietInPta = useMemo(() => !pta?.length ? [] : vakkenVan(student).filter(v => !pta.some(t => String(t.vak).toLowerCase() === String(v).toLowerCase())), [pta, student])
 
   return (
-    <div style={S.overlay} onClick={() => !plannen && onClose()}>
-      <div style={S.venster} onClick={e => e.stopPropagation()} role="dialog" aria-label={`PTA-overzicht ${student.name}`}>
+    <div style={inline ? undefined : S.overlay} onClick={() => !inline && !plannen && onClose()}>
+      <div style={inline ? S.opPagina : S.venster} onClick={e => e.stopPropagation()} role={inline ? 'region' : 'dialog'} aria-label={`PTA-overzicht ${student.name}`}>
         <div style={S.kop}>
           <div style={{ minWidth: 0 }}>
             <h2 style={S.titel}>PTA-overzicht · {student.name}</h2>
             <div style={S.sub}>{leerjaar ? `PTA ${leerjaar}` : 'Leerjaar onbekend'} · {vakkenVan(student).length} vakken</div>
           </div>
-          <button type="button" style={S.sluit} onClick={onClose} aria-label="Sluiten"><Icoon naam="sluit" /></button>
+          {!inline && <button type="button" style={S.sluit} onClick={onClose} aria-label="Sluiten"><Icoon naam="sluit" /></button>}
         </div>
 
         {pta && pta.length > 0 && toetsen.length > 0 && (
@@ -204,6 +206,7 @@ export default function PtaOverzicht({ student, leerlingen, onClose }) {
 const S = {
   overlay: { position: 'fixed', inset: 0, background: 'rgba(30,31,34,0.35)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '32px 16px', overflowY: 'auto', zIndex: 200 },
   venster: { background: '#F7F6F3', borderRadius: 16, boxShadow: '0 10px 40px rgba(0,0,0,0.2)', width: 'min(820px, 100%)', margin: 'auto 0', overflow: 'hidden', boxSizing: 'border-box' },
+  opPagina: { background: '#F7F6F3', border: '1px solid #E7E4DE', borderRadius: 18, overflow: 'hidden' },
   kop: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, padding: '18px 22px 12px', background: '#fff' },
   titel: { fontSize: 19, fontWeight: 700, margin: 0, color: '#1E1F22' },
   sub: { fontSize: 13, color: '#77756F', marginTop: 3 },

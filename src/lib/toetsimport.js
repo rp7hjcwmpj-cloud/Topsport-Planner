@@ -18,7 +18,7 @@ const TOETS_KOPPEN = {
   duur: ['duur', 'tijdsduur', 'minuten', 'lengte', 'toetsduur', 'duurmin', 'duurinminuten'],
   lesuur: ['lesuur', 'uur', 'blok', 'lesblok'],
   lokaal: ['lokaal', 'lokalen', 'zaal', 'ruimte', 'room', 'locatie'],
-  onderwerp: ['onderwerp', 'omschrijving', 'stof', 'toetsstof', 'inhoud', 'beschrijving', 'toets'],
+  onderwerp: ['onderwerp', 'omschrijving', 'stof', 'toetsstof', 'inhoud', 'beschrijving', 'toets', 'opmerking', 'opmerkingen', 'notitie'],
 }
 const MAANDEN = ['jan', 'feb', 'mrt', 'apr', 'mei', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec']
 const WEEKDAGEN = { ma: 0, maandag: 0, di: 1, dinsdag: 1, wo: 2, woensdag: 2, do: 3, donderdag: 3, vr: 4, vrijdag: 4, za: 5, zaterdag: 5, zo: 6, zondag: 6 }
@@ -261,14 +261,26 @@ function vakkenVan(stu) {
   if (Array.isArray(v)) return v
   return Object.values(v ?? {}).flat()
 }
+// Toevoegingen achter een vak in het blokkenschema: "Fa sv.", "Na PO", "En lv"
+const VAK_TOEVOEGING = /^(sv|so|po|pta|se|lv|kl|kluv|lb|mon|mondeling|schriftelijk|herk|herkansing|deel\d?|\d)\.?$/i
+// Mogelijke vakafkortingen uit een cel: "Wi A / Wi B" → wia, wib; "Fa sv." → fasv, fa
+export function vakDelen(excelVak) {
+  const uit = []
+  for (const deel of String(excelVak ?? '').split(/[/,&]|(?:\s+en\s+)/i).map(p => p.trim()).filter(Boolean)) {
+    uit.push(normVak(deel))
+    const woorden = deel.split(/\s+/)
+    if (woorden.length > 1 && woorden.slice(1).every(w => VAK_TOEVOEGING.test(w))) uit.push(normVak(woorden[0]))
+  }
+  return [...new Set(uit.filter(Boolean))]
+}
 // "Wi A / Wi B" telt als WiA of WiB
 export function volgtVak(stu, excelVak) {
-  const delen = String(excelVak ?? '').split(/[/,&]|(?:\s+en\s+)/i).map(p => normVak(p.trim())).filter(Boolean)
+  const delen = vakDelen(excelVak)
   const eigen = vakkenVan(stu).map(normVak)
   return delen.some(d => eigen.includes(d))
 }
-// Klassen vergelijken met en zonder de J ervoor (JH5 = H5)
-const klasSleutel = (k) => kopNorm(k).replace(/^j(?=[a-z]+\d)/, '')
+// Klassen vergelijken zonder de locatieletter J en de topsportletter X ervoor (JXH5 = XH5 = H5)
+const klasSleutel = (k) => kopNorm(k).replace(/^j?x?(?=[a-z]+\d)/, '')
 
 /**
  * Leest de rijen van het eerste werkblad en koppelt elke toets aan de
@@ -306,7 +318,7 @@ export function leesToetsrooster(rows, leerlingen, { schooljaarVan } = {}) {
   if (andereKlassen.size) meldingen.push(`${andereKlassen.size} klas${andereKlassen.size === 1 ? '' : 'sen'} zonder leerlingen in de app overgeslagen.`)
   if (zonderDatum) meldingen.push(`${zonderDatum} toets${zonderDatum === 1 ? '' : 'en'} zonder herkenbare datum.`)
   if (res.zonderTijd) meldingen.push('Geen starttijd gevonden; de toetsen beslaan een heel lesuur.')
-  return { toetsen, uitleg: res.uitleg, meldingen }
+  return { toetsen, uitleg: res.uitleg, meldingen, overgeslagen: [...andereKlassen] }
 }
 
 // Het lesuur waarvan de begintijd het dichtst bij deze tijd ligt

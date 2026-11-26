@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from 'react'
+import { useState, useEffect, useCallback, useMemo, useRef, useLayoutEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../contexts/AuthContext'
@@ -578,6 +578,50 @@ export default function WeekView() {
     return beste
   }
 
+  // ── Toetskaarten: buiten de bewerkstand één kaart over alle uren van een toets ──
+  // De uren zelf krijgen dan de status die ze zonder toets hebben (onder_kleur).
+  const rasterRef = useRef(null)
+  const [toetsKaarten, setToetsKaarten] = useState([])
+  const toetsBlokken = useMemo(() => {
+    if (editMode) return []
+    const blokken = []
+    weekDates.forEach((date) => {
+      const ds = formatDate(date)
+      let huidig = null
+      for (const s of visibleSlots) {
+        if (s.kind === 'pause') continue      // een toets loopt door over de pauze
+        const e = entries[`${ds}|${s.id}`]
+        const sleutel = e?.color === 'yellow' ? `${e.note ?? ''}|${e.toets_begin ?? ''}|${e.toets_minuten ?? ''}` : null
+        if (sleutel && huidig?.sleutel === sleutel) { huidig.laatste = s; continue }
+        huidig = sleutel ? { sleutel, ds, eerste: s, laatste: s, entry: e } : null
+        if (huidig) blokken.push(huidig)
+      }
+    })
+    return blokken
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [entries, weekDates.map(formatDate).join(), visibleSlots.length, showMorning, showEvening, editMode])
+
+  useLayoutEffect(() => {
+    const raster = rasterRef.current
+    if (!raster) return
+    const meet = () => {
+      const r0 = raster.getBoundingClientRect()
+      const cel = (ds, slot) => raster.querySelector(`td[data-cel="${ds}|${slot.id}"]`)?.getBoundingClientRect()
+      setToetsKaarten(toetsBlokken.map(b => {
+        const a = cel(b.ds, b.eerste), z = cel(b.ds, b.laatste)
+        if (!a || !z) return null
+        const van = toetsDeel(b.entry, b.eerste)?.van ?? 0
+        const tot = toetsDeel(b.entry, b.laatste)?.tot ?? 1
+        const top = a.top - r0.top + van * a.height
+        return { ...b, left: a.left - r0.left, width: a.width, top, height: Math.max(18, z.top - r0.top + tot * z.height - top) }
+      }).filter(Boolean))
+    }
+    meet()
+    const ro = new ResizeObserver(meet)
+    ro.observe(raster)
+    return () => ro.disconnect()
+  }, [toetsBlokken])
+
   // Huiswerkkaarten die de leerling in de Huiswerkplanner heeft ingepland, per "datum|uur"
   const hwByCell = {}
   hwCards.forEach(c => {
@@ -826,6 +870,7 @@ export default function WeekView() {
         )}
         <div style={{ ...(showMorning || showEvening ? S.gridFrameTall : S.gridFrame), flex: 1, minWidth: 0 }}>
         <div style={showMorning || showEvening ? S.gridScrollTall : S.gridScroll}>
+          <div ref={rasterRef} style={{ position: 'relative' }}>
           <table style={S.table}>
             <thead>
               <tr>
@@ -929,6 +974,10 @@ export default function WeekView() {
                       const pct       = (f) => `${Math.round(f * 1000) / 10}%`
                       const verloop   = (toets, rest) => deel && `linear-gradient(to bottom, ${rest} ${pct(deel.van)}, ${toets} ${pct(deel.van)}, ${toets} ${pct(deel.tot)}, ${rest} ${pct(deel.tot)})`
                       const toetsTekst = color !== 'yellow' || toetsLabelUur(ds, entry) === slot.id
+                      // Buiten de bewerkstand staat een toets als kaart over de uren; het uur zelf
+                      // toont dan de status die het zonder toets heeft
+                      const kaart     = color === 'yellow' && !editMode && !isPause
+                      const zicht     = kaart ? (COLORS[entry.onder_kleur] ?? null) : cdef
                       const isToday   = ds === todayStr
                       const isWeekend = di >= 5
                       const isSav     = saving === key
@@ -941,6 +990,7 @@ export default function WeekView() {
                             onDragLeave: () => setHwSleepOver(k => k === key ? null : k),
                             onDrop: e => { e.preventDefault(); setHwSleepOver(null); hw.neerzetten(e.dataTransfer.getData('text/plain'), ds, slot.id) },
                           } : {})}
+                          data-cel={key}
                           style={{
                             ...S.cell,
                             ...(hwSleepOver === key ? { outline: '2px dashed #2D82B5', outlineOffset: -2 } : {}),
@@ -948,22 +998,24 @@ export default function WeekView() {
                             ...(isPause   ? S.cellPause   : {}),
                             ...(isExtra   ? S.cellExtra   : {}),
                             ...(isToday   ? S.cellToday   : {}),
-                            ...(isWeekend && !cdef ? S.cellWeekend : {}),
-                            ...(cdef ? { backgroundColor: cdef.bg } : {}),
-                            ...(!cdef && !isPause && ziekOp(ds) ? { backgroundImage: 'repeating-linear-gradient(135deg, transparent 0 6px, rgba(180,35,24,.06) 6px 12px)' } : {}),
-                            ...(deel ? { backgroundColor: onder?.bg ?? '#fff', backgroundImage: verloop(cdef.bg, onder?.bg ?? '#fff') } : {}),
+                            ...(isWeekend && !zicht ? S.cellWeekend : {}),
+                            ...(zicht ? { backgroundColor: zicht.bg } : {}),
+                            ...(!zicht && !isPause && ziekOp(ds) ? { backgroundImage: 'repeating-linear-gradient(135deg, transparent 0 6px, rgba(180,35,24,.06) 6px 12px)' } : {}),
+                            ...(deel && !kaart ? { backgroundColor: onder?.bg ?? '#fff', backgroundImage: verloop(cdef.bg, onder?.bg ?? '#fff') } : {}),
                           }}
                         >
                           {/* Inner wrapper — position:relative hier, NIET op de td zelf,
                               zodat de td geen eigen stacking context aanmaakt en de
                               sticky rijlabel (zIndex:2) er altijd bovenop blijft. */}
                           {/* De tekst van een toets valt binnen het gele deel van het uur */}
-                          <div style={{ ...S.cellInner, ...(deel && toetsTekst && !editMode ? { boxSizing: 'border-box', paddingTop: deel.van * rowH, paddingBottom: (1 - deel.tot) * rowH } : {}) }}>
+                          <div style={{ ...S.cellInner, ...(deel && toetsTekst && !editMode && !kaart ? { boxSizing: 'border-box', paddingTop: deel.van * rowH, paddingBottom: (1 - deel.tot) * rowH } : {}) }}>
                             {/* Kleur-stripe links */}
-                            {cdef && <div style={{ ...S.colorStripe, backgroundColor: cdef.border, ...(deel ? { backgroundColor: 'transparent', backgroundImage: verloop(cdef.border, onder?.border ?? 'transparent') } : {}) }} />}
+                            {zicht && <div style={{ ...S.colorStripe, backgroundColor: zicht.border, ...(deel && !kaart ? { backgroundColor: 'transparent', backgroundImage: verloop(cdef.border, onder?.border ?? 'transparent') } : {}) }} />}
 
                             {/* Status badge of volledig label (Toets) */}
-                            {cdef && !isPause && !editMode && !isExtra && (
+                            {kaart ? (zicht && !isExtra && (
+                              <div style={{ ...S.statusBadge, backgroundColor: zicht.border }}>{STATUS_ABBR[entry.onder_kleur] ?? '?'}</div>
+                            )) : cdef && !isPause && !editMode && !isExtra && (
                               color === 'yellow'
                                 ? toetsTekst && <span style={{ ...S.colorText, color: cdef.text }}>{COLORS[color].label}</span>
                                 : <div style={{ ...S.statusBadge, backgroundColor: cdef.border }}>
@@ -1029,7 +1081,7 @@ export default function WeekView() {
                             )}
 
                             {/* Opmerking (buiten de bewerkstand); volledig bij aanwijzen */}
-                            {!editMode && !isPause && entry?.note && toetsTekst && (
+                            {!editMode && !isPause && entry?.note && toetsTekst && !kaart && (
                               <span style={S.noteLabel} title={[toetsTijdTekst(entry), entry.note].filter(Boolean).join(' · ')}>
                                 {color === 'yellow' && toetsTijdTekst(entry) ? `${toetsTijdTekst(entry)} · ` : ''}{entry.note}
                               </span>
@@ -1079,6 +1131,26 @@ export default function WeekView() {
               })}
             </tbody>
           </table>
+          {/* Toetskaarten over de uren heen (buiten de bewerkstand) */}
+          {toetsKaarten.map(k => {
+            const info = leesToetsNotitie(k.entry.note)
+            const tijd = toetsTijdTekst(k.entry) ?? `${k.eerste.time.split('–')[0]}–${k.laatste.time.split('–')[1] ?? ''}`
+            const ruim = k.height >= 52
+            return (
+              <div key={`${k.ds}|${k.eerste.id}`} style={{ ...S.toetsKaart, left: k.left + 2, width: Math.max(0, k.width - 4), top: k.top + 1, height: Math.max(0, k.height - 2) }}
+                title={[`Toets ${tijd}`, info ? `${info.vak}${info.onderwerp ? ` – ${info.onderwerp}` : ''}` : k.entry.note, info?.pta ? 'PTA' : null].filter(Boolean).join(' · ')}>
+                <div style={S.toetsKaartKop}>
+                  <span style={S.toetsKaartLabel}>Toets</span>
+                  <span style={S.toetsKaartTijd}>{tijd}</span>
+                  {info?.pta && <span style={S.toetsKaartPta}>PTA</span>}
+                </div>
+                <div style={{ ...S.toetsKaartVak, ...(ruim ? {} : { whiteSpace: 'nowrap' }) }}>
+                  {info ? <><b>{info.vak}</b>{info.onderwerp ? ` – ${info.onderwerp}` : ''}</> : (k.entry.note ?? '')}
+                </div>
+              </div>
+            )
+          })}
+          </div>
         </div>
         </div>
         {/* Rechts van het rooster: statuskleuren onder elkaar (naam bij aanwijzen) en de knoppen */}
@@ -2055,6 +2127,17 @@ const S = {
     fontSize: 10.5, fontFamily: 'inherit', color: '#333', outline: 'none',
   },
   // Opmerking in het uur, buiten de bewerkstand
+  toetsKaart: {
+    position: 'absolute', zIndex: 1, boxSizing: 'border-box', overflow: 'hidden',
+    background: '#FFF6D6', border: '1.5px solid #FFC107', borderLeft: '5px solid #FFC107', borderRadius: 10,
+    boxShadow: '0 2px 8px rgba(133,100,4,.18)', padding: '3px 7px', textAlign: 'left',
+    display: 'flex', flexDirection: 'column', gap: 1, cursor: 'default',
+  },
+  toetsKaartKop: { display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 },
+  toetsKaartLabel: { fontSize: 10, fontWeight: 800, color: '#856404', textTransform: 'uppercase', letterSpacing: '0.04em' },
+  toetsKaartTijd: { fontSize: 10, fontWeight: 600, color: '#856404', whiteSpace: 'nowrap' },
+  toetsKaartPta: { fontSize: 9, fontWeight: 800, color: '#fff', background: '#2D82B5', borderRadius: 4, padding: '0 4px', marginLeft: 'auto' },
+  toetsKaartVak: { fontSize: 11, color: '#3D2F00', lineHeight: 1.25, overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 },
   noteLabel: {
     fontSize: 10, color: '#555', fontStyle: 'italic', paddingLeft: 6,
     overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0, flexShrink: 1,

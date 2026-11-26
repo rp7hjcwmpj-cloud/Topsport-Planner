@@ -526,6 +526,7 @@ export const TABLES = {
       pta: { type: 'bool' },
       docent_email: { type: 'text', len: 320 },   // medewerker die een agenda-uitnodiging krijgt
       pta_toets_id: { type: 'uuid', ref: 'pta_toetsen', refNull: true },   // welke PTA-toets dit is
+      periode: { type: 'int' },                    // toetsperiode (P1, P2 …) waarin het blokkenschema is ingelezen
       created_at: { type: 'ts', req: true, def: 'now' },
     },
   },

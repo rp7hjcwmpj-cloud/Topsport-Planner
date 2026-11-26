@@ -29,7 +29,7 @@ export default function PlanItNav() {
     heeftRecht('vergadering') &&
       { k: 'verg', pad: '/vergadering', icoon: 'vergadering', titel: 'Vergadering', desc: 'Agenda, check-in en acties' },
     heeftRecht('planner_bewerken') && !persoonlijk &&
-      { k: 'tts', pad: '/toetsen', icoon: 'rooster', titel: 'Toetsen', desc: 'Toetsrooster uit Excel importeren en inplannen' },
+      { k: 'tts', pad: '/toetsen', icoon: 'rooster', titel: 'Toetsen', desc: 'Toetsen plannen, koppelen en uit Excel importeren' },
     heeftRecht('leerlingen_beheren') && isEnabled('planner_leerlingen') &&
       { k: 'lln', pad: '/leerlingen', icoon: 'leerlingen', titel: 'Leerlingen', desc: 'Leerlingen en klassen' },
   ].filter(Boolean)

@@ -3,6 +3,7 @@ import { AuthProvider } from './contexts/AuthContext'
 import { SchoolYearProvider } from './contexts/SchoolYearContext'
 import { FeaturesProvider } from './contexts/FeaturesContext'
 import ProtectedRoute from './components/ProtectedRoute'
+import ArchiefBalk from './components/ArchiefBalk'
 import Login from './pages/Login'
 import Dashboard from './pages/Dashboard'
 import WeekView from './pages/WeekView'
@@ -20,6 +21,7 @@ export default function App() {
       <AuthProvider>
         <SchoolYearProvider>
           <FeaturesProvider>
+            <ArchiefBalk />
             <Routes>
               <Route path="/login" element={<Login />} />
               <Route path="/geen-toegang" element={<GeenToegang />} />

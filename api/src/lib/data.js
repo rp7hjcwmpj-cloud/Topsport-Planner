@@ -9,6 +9,7 @@
 import { TABLES, pkOf } from './schema.js'
 import { POLICIES, policyFor } from './policies.js'
 import { checkLeerlingen } from './auth.js'
+import { bewaakAfgesloten } from './schooljaren.js'
 import { params, fromDb, convertIn, badRequest, forbidden, newId, nowIso } from './db.js'
 
 const MAX_ROWS = 5000
@@ -333,6 +334,7 @@ async function doInsert(ctx, table, req, upsert) {
   const rows = raw.map(r => prepareRow(ctx, table, r, 'insert'))
   for (const r of rows) checkWrite(ctx, table, 'insert', r)
   await checkRefs(ctx, table, rows)
+  await bewaakAfgesloten(ctx, table, rows)
 
   const db = ctx.db
   const conflict = upsert ? (req.onConflict ? req.onConflict.split(',').map(s => s.trim()) : pkOf(table)) : null
@@ -417,6 +419,7 @@ async function doUpdate(ctx, table, req) {
     if (!rows.length) return []
     // Elke rij afzonderlijk toetsen (bijvoorbeeld de deelnemers van een vergadering)
     for (const row of rows) checkWrite(tctx, table, 'update', { ...row, ...upd })
+    await bewaakAfgesloten(tctx, table, [...rows, ...rows.map(x => ({ ...x, ...upd }))])
     let oud
     if (isPlanning) {
       oud = new Map(rows.map(x => [sleutel(x), x]))
@@ -452,6 +455,7 @@ async function doDelete(ctx, table, req) {
     const r = await tdb.query(`SELECT * FROM ${tdb.q(table)} WHERE ${where}`, P.values)
     const rows = r.rows.map(x => fromDb(table, x))
     if (!rows.length) return []
+    await bewaakAfgesloten(tctx, table, rows)
     await deleteCascade(tdb, table, rows)
     if (isPlanning) {
       await logWijzigingen(tctx, new Map(rows.map(x => [sleutel(x), x])), new Map(rows.map(x => [sleutel(x), null])))
@@ -522,6 +526,7 @@ export async function schrijfPlanning(tctx, rows, { skip } = {}) {
     if (skip?.(o)) continue
     nieuw.push({ ...(o ?? {}), ...r })
   }
+  await bewaakAfgesloten(tctx, 'schedule_entries', nieuw)
   await bewaakToetslokaal(tctx, nieuw, oud)
   for (const r of nieuw) {
     const o = oud.get(sleutel(r))

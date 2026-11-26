@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../contexts/AuthContext'
@@ -10,6 +10,7 @@ import { vakKleur } from '../lib/vakKleur'
 import PrintWeekplanning from '../components/PrintWeekplanning'
 import VerlofAanvraagModal from '../components/VerlofAanvraagModal'
 import { VERLOF_GEWIJZIGD } from '../lib/verlof'
+import ToetsPlannen from '../components/ToetsPlannen'
 import ToetsModal from '../components/ToetsModal'
 import HuiswerkBalk, { useHuiswerk } from '../components/HuiswerkBalk'
 import { ZiekModal } from '../components/ZiekTegel'
@@ -58,11 +59,13 @@ function cycleDot(dots, idx) {
 
 export default function WeekView() {
   const { user: gebruiker, userRole, effectiveSchoolId, heeftRecht } = useAuth()
-  const { activeYearId }     = useSchoolYear()
+  const { activeYearId, activeYear, isHuidig, alleenBekijken, metJaar } = useSchoolYear()
   const { isEnabled }        = useFeatures()
   const navigate             = useNavigate()
 
-  const [students, setStudents]       = useState([])
+  const [alleLeerlingen, setStudents] = useState([])
+  // In een ouder schooljaar: de klas, het leerjaar en de vakken van toen
+  const students = useMemo(() => metJaar(alleLeerlingen), [alleLeerlingen, metJaar])
   const [studentId, setStudentId]     = useState(null)
   const [schoolPeriods, setSchoolPeriods] = useState([])
   // ?datum=YYYY-MM-DD (bijvoorbeeld vanuit het wijzigingslog) opent die week
@@ -70,6 +73,13 @@ export default function WeekView() {
     const d = new URLSearchParams(window.location.search).get('datum')
     return getMonday(d && /^\d{4}-\d{2}-\d{2}$/.test(d) ? new Date(`${d}T12:00:00`) : new Date())
   })
+  // Een ander schooljaar geopend? Begin dan in de eerste week van dat jaar
+  useEffect(() => {
+    if (isHuidig || !activeYear?.year_from) return
+    const v = new Date().toISOString().slice(0, 10)
+    if (activeYear.year_to && v >= activeYear.year_from && v <= activeYear.year_to) return
+    setWeekStart(getMonday(new Date(`${activeYear.year_from}T12:00:00`)))
+  }, [activeYear?.id, isHuidig])  // eslint-disable-line react-hooks/exhaustive-deps
   const [entries, setEntries]         = useState({})
   const [loading, setLoading]         = useState(false)
   const [saving, setSaving]           = useState(null)
@@ -80,6 +90,7 @@ export default function WeekView() {
 
   const [statusHover, setStatusHover] = useState(null)
   const [showPrint, setShowPrint] = useState(false)
+  const [toonToetsPlannen, setToonToetsPlannen] = useState(false)
   // ── Verlof: de leerling vraagt aan; na een beoordeling laadt het rooster opnieuw ──
   const [showVerlof, setShowVerlof] = useState(false)
   const [verlofTik, setVerlofTik]   = useState(0)
@@ -530,8 +541,9 @@ export default function WeekView() {
     const volgende = gesorteerdeLeerlingen[stuIndex + stap]
     if (volgende) setStudentId(volgende.id)
   }
-  // Weekplanning, standaardrooster en PWS: beheerder, coördinator en coach
-  const editable     = heeftRecht('planner_bewerken')
+  // Weekplanning, standaardrooster en PWS: beheerder, coördinator en coach.
+  // Niet in een afgesloten schooljaar (archief).
+  const editable     = heeftRecht('planner_bewerken') && !alleenBekijken
 
   // Bereken actieve periode op basis van weekStart + periodetype van leerling
   const currentPeriod = (() => {
@@ -714,7 +726,7 @@ export default function WeekView() {
               else setWeekStart(d => addDays(d, -7))
             }}
             title="Vorige"
-            style={S.weekArrowBtn}
+            style={S.weekPijl}
           >
             ←
           </button>
@@ -744,7 +756,7 @@ export default function WeekView() {
               else setWeekStart(d => addDays(d, 7))
             }}
             title="Volgende"
-            style={S.weekArrowBtn}
+            style={S.weekPijl}
           >
             →
           </button>
@@ -1090,11 +1102,11 @@ export default function WeekView() {
                 <button type="button" onClick={() => setShowVerlof(true)} style={S.icoonBtn}
                   title="Verlof aanvragen" aria-label="Verlof aanvragen"><Icoon naam="hand" kleur="#2D82B5" /></button>
               )}
-              {magVerlofInvoeren && selectedStu && (
+              {magVerlofInvoeren && selectedStu && !alleenBekijken && (
                 <button type="button" onClick={() => setToonVerlofNamens(true)} style={S.icoonBtn}
                   title={`Verlof invoeren voor ${selectedStu.name}`} aria-label="Verlof invoeren"><Icoon naam="hand" kleur="#2D82B5" /></button>
               )}
-              {magZiekMelden && selectedStu && (
+              {magZiekMelden && selectedStu && !alleenBekijken && (
                 <button type="button" onClick={() => setToonZiek(true)} style={S.icoonBtn}
                   title={`${selectedStu.name} ziek melden`} aria-label="Ziek melden"><Icoon naam="afmelding" kleur="#2D82B5" /></button>
               )}
@@ -1102,6 +1114,11 @@ export default function WeekView() {
               {viewMode === 'week' && students.length > 0 && (
                 <button type="button" onClick={() => setShowPrint(true)} style={S.icoonBtn}
                   title="Weekplanning printen" aria-label="Weekplanning printen"><Icoon naam="print" kleur="#2D82B5" /></button>
+              )}
+              {/* Toets plannen voor deze leerling (zelfde formulier als op de pagina Toetsen) */}
+              {editable && selectedStu && (
+                <button type="button" onClick={() => setToonToetsPlannen(true)} style={S.icoonBtn}
+                  title={`Toets plannen voor ${selectedStu.name}`} aria-label="Toets plannen"><Icoon naam="toets" kleur="#2D82B5" /></button>
               )}
           </div>
         </div>
@@ -1115,6 +1132,16 @@ export default function WeekView() {
           leerlingen={gesorteerdeLeerlingen}
           weekStart={weekStart}
           onClose={() => setShowPrint(false)}
+        />
+      )}
+
+      {/* ══ Toets plannen met koppelen en uitnodiging ══════════════════════ */}
+      {toonToetsPlannen && selectedStu && (
+        <ToetsPlannen
+          leerlingen={students}
+          beginLeerling={selectedStu.id}
+          onKlaar={() => setVerlofTik(t => t + 1)}
+          onClose={() => setToonToetsPlannen(false)}
         />
       )}
 
@@ -1769,7 +1796,7 @@ const S = {
   weekPill: {
     display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0,
     // Zachte oranje gloed die zonder rand overloopt in de grijze achtergrond
-    background: 'radial-gradient(ellipse closest-side at center, rgba(45,130,181,0.16) 0%, rgba(45,130,181,0.07) 60%, rgba(247,246,243,0) 100%)',
+    background: 'radial-gradient(ellipse closest-side at center, rgba(217,98,11,0.16) 0%, rgba(217,98,11,0.07) 60%, rgba(247,246,243,0) 100%)',
     padding: '2px 56px',
   },
   weekArrowBtn: {
@@ -1779,22 +1806,30 @@ const S = {
     color: '#2D82B5', fontFamily: 'inherit',
     display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0,
   },
+  // Pijlen van de weekkiezer: oranje, zelfde doorzichtigheid als weekArrowBtn
+  weekPijl: {
+    width: 32, height: 32, borderRadius: 8,
+    border: 'none', backgroundColor: 'rgba(217,98,11,0.10)',
+    fontSize: 15, fontWeight: 700, cursor: 'pointer',
+    color: '#D9620B', fontFamily: 'inherit',
+    display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0,
+  },
   weekCenter: { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1, minWidth: 150 },
   weekNumBadge: {
     fontSize: 11, fontWeight: 800, letterSpacing: '0.08em', textTransform: 'uppercase',
-    color: '#2D82B5', backgroundColor: 'rgba(255,255,255,0.7)', padding: '2px 10px',
+    color: '#D9620B', backgroundColor: 'rgba(255,255,255,0.7)', padding: '2px 10px',
     borderRadius: 100, border: 'none',
   },
   weekRange: { fontSize: 14, fontWeight: 500, color: '#4A4843' },
   // Half zo groot als voorheen
   todayBtn: {
-    padding: '1px 8px', border: '1.5px solid #2D82B5', borderRadius: 6,
-    backgroundColor: '#2D82B5', color: '#fff',
+    padding: '1px 8px', border: '1.5px solid #D9620B', borderRadius: 6,
+    backgroundColor: '#D9620B', color: '#fff',
     fontSize: 10, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit', lineHeight: '14px',
   },
   // Maand/Week-knop in inactieve staat
   maandBtnInactive: {
-    backgroundColor: '#fff', color: '#2D82B5',
+    backgroundColor: '#fff', color: '#D9620B',
   },
 
   // 4. Grid

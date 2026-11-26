@@ -5,6 +5,8 @@ import { params, selectRows, fromDb, badRequest, forbidden, nowIso } from './db.
 import { RECHTEN, checkLeerlingen } from './auth.js'
 import { schrijfPlanning } from './data.js'
 import { zermeloVoorLeerling, zermeloDocentenOpDag, zermeloEigenRooster } from './zermelo.js'
+import { schooljaar_vastleggen, schooljaar_huidig, schooljaar_afsluiten } from './schooljaren.js'
+import { pta_genereren, pta_opslaan } from './pta.js'
 
 const STAF = ['coordinator', 'coach', 'docent']
 
@@ -91,7 +93,8 @@ async function beheer_functie_leden(ctx, { p_school }) {
   const studs = new Map((await all(ctx, 'students', `SELECT ${q('id')}, ${q('name')} FROM ${q('students')} WHERE ${q('school_id')} = ${P.add(ctx.school)}`, P)).map(s => [s.id, s]))
   const out = []
   for (const [uid, k] of kaart) {
-    if (![...STAF, 'ouder'].includes(k.role)) continue
+    // Beheerders alleen voor een beheerder (voor het blok Beheerders bij Rollen)
+    if (![...STAF, 'ouder'].includes(k.role) && !(k.role === 'admin' && ctx.isAdmin)) continue
     const u = users.get(uid)
     out.push({
       id: k.rol.id, user_id: uid, email: u?.email ?? null, naam: u?.naam ?? null, role: k.role,
@@ -122,10 +125,10 @@ async function toets_ontvangers(ctx, { p_school }) {
   const users = await usersVanSchool(ctx)
   const q = ctx.db.q, P = params()
   const vakken = new Map((await all(ctx, 'docent_vakken', `SELECT * FROM ${q('docent_vakken')} WHERE ${q('school_id')} = ${P.add(ctx.school)}`, P)).map(v => [v.user_id, v.vakken]))
-  const volgorde = { docent: 1, coach: 2, coordinator: 3 }
+  const volgorde = { docent: 1, coach: 2, coordinator: 3, admin: 4 }
   const out = []
   for (const [uid, k] of kaart) {
-    if (!STAF.includes(k.role)) continue
+    if (!STAF.includes(k.role) && k.role !== 'admin') continue   // alle medewerkers, ook de beheerder
     const u = users.get(uid)
     if (!u?.email) continue
     out.push({ naam: naamVan(u), email: u.email, role: k.role, vakken: vakken.get(uid) ?? null })
@@ -420,6 +423,7 @@ export const RPCS = {
   toetslokaal_dag, zet_pws_status,
   planning_groepswijziging, verlof_beoordelen, verlof_intrekken, verlof_toets_afgerond,
   verlof_toets_verplaatsen, verlof_invoeren, wijzigingen_gezien,
+  schooljaar_vastleggen, schooljaar_huidig, schooljaar_afsluiten, pta_genereren, pta_opslaan,
   zermelo_voor_leerling: zermeloVoorLeerling, zermelo_docenten_op_dag: zermeloDocentenOpDag, zermelo_eigen_rooster: zermeloEigenRooster, aanwezigheid_export,
 }
 

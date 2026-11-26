@@ -59,6 +59,15 @@ export function ddl(dialect) {
       out.push(`CREATE TABLE IF NOT EXISTS ${q(name)} (\n${lines.join(',\n')}\n);`)
     }
   }
+  // Kolommen die later aan het schema zijn toegevoegd, ook in bestaande tabellen
+  if (dialect === 'mssql') {
+    for (const name of order) {
+      for (const [col, c] of Object.entries(TABLES[name].cols)) {
+        if (c.pk) continue
+        out.push(`IF COL_LENGTH(N'dbo.${name}', N'${col}') IS NULL\nALTER TABLE ${q(name)} ADD ${kolomToevoeging(col, c, 'mssql')};`)
+      }
+    }
+  }
   for (const [table, cols] of INDEXES) {
     const iname = `ix_${table}_${cols.join('_')}`
     if (dialect === 'mssql') {
@@ -87,3 +96,23 @@ export function tableOrder() {
 export function dropOrder() {
   return tableOrder().reverse()
 }
+
+// Kolomdefinitie voor ALTER TABLE ... ADD. NOT NULL alleen met een vaste
+// standaardwaarde (anders kan het niet in een tabel met rijen).
+function kolomToevoeging(col, c, dialect) {
+  const q = dialect === 'mssql' ? `[${col}]` : `"${col}"`
+  const type = dialect === 'mssql' ? MSSQL_TYPES[c.type](c) : SQLITE_TYPES[c.type]
+  const vast = c.def !== undefined && c.def !== 'uuid' && !(dialect === 'sqlite' && c.def === 'now')
+  return `${q} ${type}${(c.req && vast) ? ' NOT NULL' : ' NULL'}${vast ? defaultSql(c, dialect) : ''}`
+}
+
+// SQLite: ALTER-statements voor kolommen die in een bestaande tabel ontbreken
+export function sqliteOntbrekendeKolommen(table, bestaand) {
+  const t = TABLES[table]
+  if (!t) return []
+  const heeft = new Set(bestaand.map(k => String(k).toLowerCase()))
+  return Object.entries(t.cols)
+    .filter(([col, c]) => !c.pk && !heeft.has(col.toLowerCase()))
+    .map(([col, c]) => `ALTER TABLE "${table}" ADD COLUMN ${kolomToevoeging(col, c, 'sqlite')};`)
+}
+export const tabelNamen = () => Object.keys(TABLES)

@@ -213,8 +213,30 @@ export const TABLES = {
       label: { type: 'text', req: true, len: 40 },
       year_from: { type: 'date' },
       year_to: { type: 'date' },
+      huidig: { type: 'bool', req: true, def: false },       // het jaar waarin de school nu werkt (één per school)
+      afgesloten: { type: 'bool', req: true, def: false },   // archief: alleen bekijken
+      vastgelegd_op: { type: 'ts' },                          // laatste keer dat klassen en vakken zijn bewaard
       created_at: { type: 'ts', def: 'now' },
     },
+  },
+
+  // Klas, leerjaar, onderwijssoort en vakken van een leerling in een schooljaar,
+  // vastgelegd bij het starten van een nieuw jaar (zodat ze bewaard blijven)
+  leerling_jaren: {
+    cols: {
+      id: { type: 'uuid', pk: true, def: 'uuid' },
+      school_id: { type: 'uuid', req: true, ref: 'organizations', noCascade: true },
+      school_year_id: { type: 'uuid', req: true, ref: 'school_years', uniq: 'leerling_jaar_uniek' },
+      student_id: { type: 'uuid', req: true, ref: 'students', uniq: 'leerling_jaar_uniek' },
+      naam: { type: 'text' },
+      klass: { type: 'text', len: 40 },
+      year: { type: 'int' },
+      onderwijssoort: { type: 'text', len: 40 },
+      vakken: { type: 'json', def: '[]' },
+      vakken_per_periode: { type: 'json', def: '{}' },
+      created_at: { type: 'ts', req: true, def: 'now' },
+    },
+    readOnly: true,
   },
 
   school_period_types: {
@@ -402,6 +424,33 @@ export const TABLES = {
     },
   },
 
+  // Toetsen uit een PTA (gegenereerd uit de PDF in pta_documenten, daarna te controleren)
+  pta_toetsen: {
+    cols: {
+      id: { type: 'uuid', pk: true, def: 'uuid' },
+      school_id: { type: 'uuid', req: true, ref: 'organizations', noCascade: true },
+      document_id: { type: 'uuid', req: true, ref: 'pta_documenten' },
+      leerjaar: { type: 'text', req: true, len: 40 },        // T3, H5, V6 … (van het document)
+      vak: { type: 'text', req: true, len: 40 },             // afkorting zoals bij de leerling: NE, WiA …
+      vak_naam: { type: 'text', len: 120 },
+      code: { type: 'text', req: true, len: 20 },            // SE01
+      omschrijving: { type: 'text' },
+      moment: { type: 'text', len: 60 },                     // "per 2 26-27"
+      periode: { type: 'int' },
+      dit_jaar: { type: 'bool', req: true, def: true },      // hoort bij het schooljaar van het PTA (niet al eerder gemaakt)
+      weging: { type: 'num' },
+      duur_minuten: { type: 'int' },
+      duur_tekst: { type: 'text', len: 60 },
+      wijze: { type: 'text', len: 120 },
+      soort: { type: 'text', len: 60 },                      // Toets, Praktische opdracht, Handelingsdeel
+      herkansbaar: { type: 'bool' },
+      leerstof: { type: 'long' },
+      eindtermen: { type: 'text', len: 200 },
+      volgorde: { type: 'int' },
+      created_at: { type: 'ts', req: true, def: 'now' },
+    },
+  },
+
   // ── Uit de weekplanning-app ─────────────────────────────────────────────
 
   // Ziekmeldingen: hele dagen
@@ -457,6 +506,12 @@ export const TABLES = {
       student_id: { type: 'uuid', ref: 'students', noCascade: true },
       gepland_datum: { type: 'date' },
       gepland_slot: { type: 'text', len: 10 },
+      // Met de hand geplande toetsen (bron 'handmatig'): leerlingen met dezelfde
+      // groep_id maken samen dezelfde toets (koppelen op vak, onderwijssoort en leerjaar)
+      groep_id: { type: 'uuid' },
+      pta: { type: 'bool' },
+      docent_email: { type: 'text', len: 320 },   // medewerker die een agenda-uitnodiging krijgt
+      pta_toets_id: { type: 'uuid', ref: 'pta_toetsen', refNull: true },   // welke PTA-toets dit is
       created_at: { type: 'ts', req: true, def: 'now' },
     },
   },
@@ -530,6 +585,8 @@ export const INDEXES = [
   ['coach_talks', ['student_id']],
   ['docent_rooster', ['school_id', 'day_of_week']],
   ['begeleider_toegang', ['user_id']],
+  ['pta_toetsen', ['school_id', 'leerjaar']],
+  ['toetsen_import', ['student_id']],
 ]
 
 export function pkOf(table) {

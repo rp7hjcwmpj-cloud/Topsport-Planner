@@ -221,7 +221,10 @@ export const POLICIES = {
     force: (ctx, op) => ({ updated_at: nowIso(), ...(op === 'insert' ? { school_id: ctx.school } : {}) }),
   },
 
-  school_years: schoolTabel({ lees: lid, schrijf: instellingen }),
+  // huidig en afgesloten alleen via de functies schooljaar_* (rpc.js)
+  school_years: schoolTabel({ lees: lid, schrijf: instellingen, protect: ['huidig', 'afgesloten', 'vastgelegd_op'] }),
+  // Bewaarde klassen per jaar: alleen voor wie oudere jaren kan openen of leerlingen beheert
+  leerling_jaren: { ...schoolTabel({ lees: (ctx) => ctx.heeftRecht('instellingen') || ctx.heeftRecht('leerlingen_beheren'), schrijf: () => false }), readOnly: true },
   school_period_types: schoolTabel({ lees: lid, schrijf: instellingen }),
   school_periods: schoolTabel({ lees: lid, schrijf: instellingen }),
   spec_days: schoolTabel({ lees: lid, schrijf: instellingen }),
@@ -260,6 +263,9 @@ export const POLICIES = {
     lees: lid,
     schrijf: (ctx, op) => op === 'delete' && instellingen(ctx),   // uploaden via /api/bestand
   }),
+
+  // Gegenereerd via pta_opslaan; losse correcties mogen met het recht Instellingen
+  pta_toetsen: schoolTabel({ lees: medewerker, schrijf: (ctx, op) => op !== 'insert' && instellingen(ctx), protect: ['document_id', 'leerjaar'] }),
 
   toetsen_import: schoolTabel({ lees: plannerSchrijven, schrijf: plannerSchrijven }),
 

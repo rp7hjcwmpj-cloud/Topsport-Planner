@@ -8,17 +8,19 @@ import { leesToetsrooster } from '../lib/toetsimport'
 import { bewaarToets, toetsNotitie, naarMinuten, naarTijdVeld } from '../lib/toets'
 import { datumKort } from '../lib/verlof'
 import AppBar from '../components/AppBar'
+import ToetsPlannen from '../components/ToetsPlannen'
+import PtaToetsenLijst from '../components/PtaToetsenLijst'
 import { P } from '../lib/pagina'
 
-// Toetsen importeren (uit de weekplanning-app): een toetsrooster uit Excel
-// (lijst of blokkenschema) inlezen, per leerling koppelen op klas en vak, en
-// daarna met één klik in de planner zetten.
+// Toetsen: een toetsrooster uit Excel (lijst of blokkenschema) inlezen, per
+// leerling koppelen op klas en vak en met één klik in de planner zetten, of één
+// toets met de hand plannen voor een of meer leerlingen (ToetsPlannen).
 
 const STANDAARD_MINUTEN = 50
 
 export default function Toetsen() {
   const navigate = useNavigate()
-  const { activeYear } = useSchoolYear()
+  const { activeYear, alleenBekijken } = useSchoolYear()
   const [leerlingen, setLeerlingen] = useState([])
   const [toetsen, setToetsen] = useState(null)
   const [melding, setMelding] = useState(null)
@@ -27,6 +29,8 @@ export default function Toetsen() {
   const [zoek, setZoek] = useState('')
   const [bezig, setBezig] = useState(null)
   const [n, setN] = useState(0)
+  const [plannen, setPlannen] = useState(false)   // true, of een PTA-toets om te plannen
+  const [weergave, setWeergave] = useState('lijst')   // lijst | pta
   const invoer = useRef(null)
 
   useEffect(() => {
@@ -53,7 +57,7 @@ export default function Toetsen() {
       // Al geplande toetsen voor dezelfde leerling, vak en datum blijven staan; open toetsen worden vervangen
       const gepland = (toetsen ?? []).filter(t => t.status === 'gepland')
       const nieuw = res.toetsen.filter(t => !gepland.some(g => g.student_id && g.student_id === t.student_id && g.vak === t.vak && g.datum === t.datum))
-      const openIds = (toetsen ?? []).filter(t => t.status === 'open').map(t => t.id)
+      const openIds = (toetsen ?? []).filter(t => t.status === 'open' && t.bron !== 'handmatig').map(t => t.id)
       if (openIds.length) await supabase.from('toetsen_import').delete().in('id', openIds)
       for (let i = 0; i < nieuw.length; i += 500) {
         const { error } = await supabase.from('toetsen_import').insert(nieuw.slice(i, i + 500).map(t => ({ ...t, bron: file.name.slice(0, 200), status: 'open' })))
@@ -121,6 +125,12 @@ export default function Toetsen() {
     return Object.entries(g).sort(([, a], [, b]) => (a[0].student_naam ?? '').localeCompare(b[0].student_naam ?? '', 'nl'))
   }, [zichtbaar])
   const open = (toetsen ?? []).filter(t => t.status === 'open' && t.student_id && t.datum)
+  // Hoeveel leerlingen per gekoppelde toets
+  const groepGrootte = useMemo(() => {
+    const m = {}
+    ;(toetsen ?? []).forEach(t => { if (t.groep_id && t.status !== 'verwijderd') m[t.groep_id] = (m[t.groep_id] ?? 0) + 1 })
+    return m
+  }, [toetsen])
 
   return (
     <div style={P.page}>
@@ -128,13 +138,24 @@ export default function Toetsen() {
       <div style={P.inhoud}>
         <div style={P.kopRij}>
           <div style={{ flex: 1, minWidth: 0 }}>
-            <h1 style={P.titel}>Toetsen importeren</h1>
-            <p style={P.sub}>Lees een toetsrooster uit Excel in en zet de toetsen in de planner</p>
+            <h1 style={P.titel}>Toetsen</h1>
+            <p style={P.sub}>Plan een toets voor een of meer leerlingen, plan PTA-toetsen, of lees een toetsrooster uit Excel in</p>
           </div>
           <input ref={invoer} type="file" accept=".xlsx,.xls,.csv" style={{ display: 'none' }} onChange={e => leesBestand(e.target.files?.[0])} />
-          <button style={P.knopBlauw} onClick={() => invoer.current?.click()}>Excel kiezen…</button>
+          <button style={P.knop} onClick={() => invoer.current?.click()} disabled={alleenBekijken} title={alleenBekijken ? 'Dit schooljaar is afgesloten' : undefined}>Excel kiezen…</button>
+          <button style={P.knopBlauw} onClick={() => setPlannen(true)} disabled={!toetsen || alleenBekijken} title={alleenBekijken ? 'Dit schooljaar is afgesloten' : undefined}>+ Toets plannen</button>
         </div>
 
+        <div style={S.schakel} role="tablist">
+          {[['lijst', 'Toetsenlijst'], ['pta', 'PTA-toetsen']].map(([k, l]) => (
+            <button key={k} type="button" role="tab" aria-selected={weergave === k} onClick={() => setWeergave(k)}
+              style={{ ...S.schakelKnop, ...(weergave === k ? S.schakelAan : {}) }}>{l}</button>
+          ))}
+        </div>
+
+        {weergave === 'pta' ? (
+          <PtaToetsenLijst leerlingen={leerlingen} toetsen={toetsen ?? []} alleenBekijken={alleenBekijken} onPlan={t => setPlannen(t)} />
+        ) : <>
         <div style={{ ...P.kaart, borderStyle: 'dashed', textAlign: 'center', color: '#77756F', fontSize: 13.5 }}
           onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); leesBestand(e.dataTransfer.files?.[0]) }}>
           Sleep hier een Excel-bestand naartoe: een lijst met kolommen als <b>Klas, Vak, Datum, Start, Einde</b>, of het <b>blokkenschema</b> van de toetsweek.
@@ -159,7 +180,7 @@ export default function Toetsen() {
         </div>
 
         {toetsen === null && <p style={P.leeg}>Laden…</p>}
-        {toetsen && groepen.length === 0 && <div style={P.kaart}><p style={P.leeg}>{toetsen.length ? 'Niets gevonden met dit filter.' : 'Nog geen toetsen geïmporteerd.'}</p></div>}
+        {toetsen && groepen.length === 0 && <div style={P.kaart}><p style={P.leeg}>{toetsen.length ? 'Niets gevonden met dit filter.' : 'Nog geen toetsen. Plan er een of lees een Excel-bestand in.'}</p></div>}
 
         {groepen.map(([sleutel, lijst]) => {
           const s = perId[lijst[0].student_id]
@@ -177,7 +198,11 @@ export default function Toetsen() {
                       <td style={{ ...P.td, fontWeight: 600, width: 90 }}>{t.vak}</td>
                       <td style={{ ...P.td, whiteSpace: 'nowrap' }}>{t.datum ? datumKort(t.datum) : <span style={{ color: '#C2410C' }}>geen datum</span>}</td>
                       <td style={{ ...P.td, whiteSpace: 'nowrap', color: '#77756F' }}>{t.tijdstip ?? 'heel lesuur'}{t.duur_minuten ? ` · ${t.duur_minuten} min` : ''}</td>
-                      <td style={{ ...P.td, color: '#77756F' }}>{[t.onderwerp, t.lokaal ? `lokaal ${t.lokaal}` : ''].filter(Boolean).join(' · ')}</td>
+                      <td style={{ ...P.td, color: '#77756F' }}>
+                        {[t.onderwerp, t.lokaal ? `lokaal ${t.lokaal}` : '', t.pta ? 'PTA' : ''].filter(Boolean).join(' · ')}
+                        {t.groep_id && groepGrootte[t.groep_id] > 1 && <span style={{ ...P.chip, marginLeft: 6 }} title="Gekoppelde toets: deze leerlingen maken dezelfde toets">🔗 {groepGrootte[t.groep_id]} lln</span>}
+                        {t.docent_email && <span style={{ ...P.chip, marginLeft: 6 }} title={`Agenda-uitnodiging voor ${t.docent_email}`}>✉ {t.docent_email.split('@')[0]}</span>}
+                      </td>
                       <td style={{ ...P.td, textAlign: 'right', whiteSpace: 'nowrap' }}>
                         {t.status === 'gepland'
                           ? <span style={{ ...P.chip, background: '#D1FAE5', color: '#065F46' }}>✓ ingepland</span>
@@ -195,7 +220,18 @@ export default function Toetsen() {
             </div>
           )
         })}
+        </>}
       </div>
+      {plannen && (
+        <ToetsPlannen leerlingen={leerlingen} toetsen={toetsen ?? []} ptaToets={plannen === true ? null : plannen}
+          onKlaar={() => { if (weergave === 'lijst') setFilter('gepland'); setN(x => x + 1) }} onClose={() => setPlannen(false)} />
+      )}
     </div>
   )
+}
+
+const S = {
+  schakel: { display: 'inline-flex', alignSelf: 'flex-start', background: '#EDEBE7', borderRadius: 999, padding: 3, gap: 2 },
+  schakelKnop: { border: 0, background: 'transparent', borderRadius: 999, padding: '6px 16px', fontSize: 13.5, fontWeight: 600, color: '#55534E', cursor: 'pointer', fontFamily: 'inherit' },
+  schakelAan: { background: '#fff', color: '#1E1F22', boxShadow: '0 1px 2px rgba(0,0,0,0.08)' },
 }

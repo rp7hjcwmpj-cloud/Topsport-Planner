@@ -41,7 +41,7 @@ if (!azure) process.env.BOOTSTRAP_ADMIN_EMAILS ||= 'beheerder@school.nl'
 if (!azure) mkdirSync(dirname(process.env.SQLITE_PATH), { recursive: true })
 
 const { getDb } = await import('../api/src/lib/db.js')
-const { ddl } = await import('../api/src/lib/ddl.js')
+const { ddl, sqliteOntbrekendeKolommen, tabelNamen } = await import('../api/src/lib/ddl.js')
 const { handle } = await import('../api/src/app.js')
 
 let db
@@ -65,6 +65,11 @@ try {
 
 if (!azure) {
   for (const stmt of ddl('sqlite')) db.exec(stmt)
+  // Nieuwe kolommen ook in een bestaande testdatabase
+  for (const t of tabelNamen()) {
+    const bestaand = (await db.query(`SELECT name FROM pragma_table_info('${t}')`)).rows.map(r => r.name)
+    for (const stmt of sqliteOntbrekendeKolommen(t, bestaand)) db.exec(stmt)
+  }
 } else if (process.argv.includes('--maak-tabellen')) {
   try {
     for (const stmt of ddl('mssql')) await db.exec(stmt)

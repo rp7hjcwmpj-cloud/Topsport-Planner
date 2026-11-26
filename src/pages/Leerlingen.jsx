@@ -1118,9 +1118,61 @@ function roleBadge(role) {
 // ── Main page ──────────────────────────────────────────────────────────────────
 const TABS = ['Klassen', 'Leerlingen']
 
+// Een ouder schooljaar: de klassen, leerjaren en vakken zoals ze toen zijn
+// bewaard (leerling_jaren). Alleen bekijken; de huidige gegevens staan in het
+// huidige jaar.
+function JaarOverzicht() {
+  const { activeYear, huidigJaar, leerlingJaren, terugNaarHuidig } = useSchoolYear()
+  const [zoek, setZoek] = useState('')
+  const rijen = Object.values(leerlingJaren)
+    .filter(r => !zoek || `${r.naam ?? ''} ${r.klass ?? ''}`.toLowerCase().includes(zoek.toLowerCase()))
+    .sort((a, b) => String(a.klass ?? '').localeCompare(String(b.klass ?? ''), 'nl', { numeric: true }) || String(a.naam ?? '').localeCompare(String(b.naam ?? ''), 'nl'))
+  return (
+    <div style={{ background: '#fff', borderRadius: 14, border: '1px solid #E7E4DE', padding: '18px 20px', marginTop: 16 }}>
+      <p style={{ margin: '0 0 12px', fontSize: 14, color: '#44423D' }}>
+        Klassen en vakken zoals ze zijn bewaard in <b>{activeYear?.label}</b>. Leerlingen aanpassen doe je in het huidige jaar ({huidigJaar?.label}).{' '}
+        <button type="button" onClick={terugNaarHuidig} style={{ border: 0, background: 'none', color: '#2D82B5', fontWeight: 600, cursor: 'pointer', padding: 0, fontFamily: 'inherit', fontSize: 14 }}>
+          Naar {huidigJaar?.label}
+        </button>
+      </p>
+      {Object.keys(leerlingJaren).length === 0 ? (
+        <p style={{ fontSize: 14, color: '#77756F', margin: 0 }}>
+          Voor dit jaar zijn nog geen klassen en vakken bewaard. Dat gebeurt bij Instellingen → Schooljaar → "Klassen en vakken bewaren", of vanzelf bij een nieuw jaar.
+        </p>
+      ) : (
+        <>
+          <input value={zoek} onChange={e => setZoek(e.target.value)} placeholder="Zoek op naam of klas…" aria-label="Zoeken"
+            style={{ padding: '8px 12px', border: '1.5px solid #E7E4DE', borderRadius: 8, fontSize: 14, fontFamily: 'inherit', width: 'min(320px, 100%)', boxSizing: 'border-box', marginBottom: 10 }} />
+          <div style={{ overflowX: 'auto' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13.5 }}>
+              <thead>
+                <tr style={{ textAlign: 'left', color: '#77756F' }}>
+                  {['Naam', 'Klas', 'Leerjaar', 'Onderwijssoort', 'Vakken'].map(h => <th key={h} style={{ padding: '6px 8px', borderBottom: '1px solid #E7E4DE', fontWeight: 600 }}>{h}</th>)}
+                </tr>
+              </thead>
+              <tbody>
+                {rijen.map(r => (
+                  <tr key={r.id}>
+                    <td style={{ padding: '6px 8px', borderBottom: '1px solid #F0EEE9', fontWeight: 600 }}>{r.naam}</td>
+                    <td style={{ padding: '6px 8px', borderBottom: '1px solid #F0EEE9' }}>{r.klass ?? '–'}</td>
+                    <td style={{ padding: '6px 8px', borderBottom: '1px solid #F0EEE9' }}>{r.year ?? '–'}</td>
+                    <td style={{ padding: '6px 8px', borderBottom: '1px solid #F0EEE9' }}>{r.onderwijssoort ?? '–'}</td>
+                    <td style={{ padding: '6px 8px', borderBottom: '1px solid #F0EEE9', color: '#55534E' }}>{(Array.isArray(r.vakken) ? r.vakken : []).join(', ') || '–'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+    </div>
+  )
+}
+
 export default function Leerlingen() {
   const { effectiveSchoolId: schoolId } = useAuth()
   const [activeTab, setActiveTab] = useState(0)
+  const { isHuidig, activeYear } = useSchoolYear()
 
   return (
     <div style={S.page}>
@@ -1128,8 +1180,10 @@ export default function Leerlingen() {
 
       <div style={S.content}>
         <div style={S.header}>
-          <h1 style={S.title}>Leerlingen &amp; klassen</h1>
+          <h1 style={S.title}>Leerlingen &amp; klassen{!isHuidig && activeYear ? ` · ${activeYear.label}` : ''}</h1>
         </div>
+
+        {!isHuidig ? <JaarOverzicht /> : <>
 
         <div style={S.tabBar}>
           {TABS.map((tab, i) => (
@@ -1143,6 +1197,7 @@ export default function Leerlingen() {
 
         {activeTab === 0 && <KlassenTab schoolId={schoolId} />}
         {activeTab === 1 && <LeerlingenTab schoolId={schoolId} />}
+        </>}
       </div>
     </div>
   )

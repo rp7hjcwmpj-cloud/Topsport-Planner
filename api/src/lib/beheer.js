@@ -124,6 +124,8 @@ async function invite(ctx, body) {
     P = params()
     const oud = await one(tdb, 'user_roles', `SELECT * FROM ${q('user_roles')} WHERE ${q('user_id')} = ${P.add(user.id)} AND ${q('school_id')} = ${P.add(ctx.school)}`, P)
     if (oud && !magRol(ctx, oud.role)) throw forbidden('Deze persoon heeft al een rol die je niet mag wijzigen.')
+    // Een beheerder kan zichzelf geen andere rol geven (dan sluit hij zichzelf buiten)
+    if (oud && oud.role === 'admin' && role !== 'admin' && user.id === ctx.user.id) throw badRequest('Je kunt je eigen beheerdersrol niet vervangen door een andere functie.')
     let rolId
     if (oud) {
       rolId = oud.id

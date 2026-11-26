@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { supabase, api } from '../lib/supabase'
 import Icoon from './Icoon'
+import PtaToetsenVenster from './PtaToetsenVenster'
 
 export const PTA_LEERJAREN = ['T3', 'T4', 'H4', 'H5', 'V4', 'V5', 'V6']
 const MAX_MB = 15
@@ -18,11 +19,21 @@ export default function PtaBeheer({ schoolId }) {
   const [bezig, setBezig] = useState(null)      // leerjaar waarvoor wordt geüpload
   const [fout, setFout]   = useState(null)
   const [wisId, setWisId] = useState(null)      // bevestiging voor verwijderen
+  const [toetsVenster, setToetsVenster] = useState(null)   // document waarvan de toetsen open staan
+  const [aantallen, setAantallen] = useState({})            // document_id → aantal opgeslagen toetsen
+  const [melding, setMelding] = useState(null)
   const kiezers = useRef({})
 
-  const laad = () =>
+  const laad = () => {
     supabase.from('pta_documenten').select('*').eq('school_id', schoolId).order('bestandsnaam')
       .then(({ data }) => setDocs(data ?? []))
+    supabase.from('pta_toetsen').select('document_id, dit_jaar')
+      .then(({ data }) => {
+        const m = {}
+        ;(data ?? []).forEach(r => { m[r.document_id] ??= { alle: 0, ditJaar: 0 }; m[r.document_id].alle++; if (r.dit_jaar) m[r.document_id].ditJaar++ })
+        setAantallen(m)
+      })
+  }
   useEffect(() => { if (schoolId) laad() }, [schoolId])
 
   async function voegToe(leerjaar, bestanden) {
@@ -70,8 +81,10 @@ export default function PtaBeheer({ schoolId }) {
     <div>
       <p style={S.uitleg}>
         Voeg per leerjaar het PTA toe als PDF (maximaal {MAX_MB} MB per bestand). Meerdere bestanden per leerjaar kan.
+        Met <b>Toetsen genereren</b> haalt de app de toetsen uit het PTA. Daarna kun je ze plannen bij Toetsen, en stelt "Toets plannen" ze voor.
       </p>
       {fout && <p style={S.fout}>{fout}</p>}
+      {melding && <p style={S.melding}>✓ {melding}</p>}
 
       <div style={S.lijst}>
         {PTA_LEERJAREN.map(lj => {
@@ -87,6 +100,10 @@ export default function PtaBeheer({ schoolId }) {
                       {d.bestandsnaam}
                     </button>
                     <span style={S.grootte}>{grootteTekst(d.grootte)}</span>
+                    <button type="button" style={aantallen[d.id] ? S.toetsenAan : S.toetsen} onClick={() => { setMelding(null); setToetsVenster(d) }}
+                      title={aantallen[d.id] ? 'Toetsen bekijken of opnieuw uit de PDF halen' : 'Toetsen uit dit PTA halen'}>
+                      {aantallen[d.id] ? `${aantallen[d.id].ditJaar} toetsen dit jaar` : 'Toetsen genereren'}
+                    </button>
                     {wisId === d.id ? (
                       <>
                         <button type="button" style={S.klein} onClick={() => setWisId(null)}>Annuleren</button>
@@ -112,6 +129,10 @@ export default function PtaBeheer({ schoolId }) {
           )
         })}
       </div>
+      {toetsVenster && (
+        <PtaToetsenVenster doc={toetsVenster} onClose={() => setToetsVenster(null)}
+          onKlaar={(r, n) => { setToetsVenster(null); setMelding(`${n} toetsen bewaard voor ${toetsVenster.leerjaar}${r?.verwijderd ? ` (${r.verwijderd} vervallen)` : ''}.`); laad() }} />
+      )}
     </div>
   )
 }
@@ -119,6 +140,15 @@ export default function PtaBeheer({ schoolId }) {
 const S = {
   uitleg: { margin: '0 0 14px', fontSize: 13, color: '#77756F' },
   fout: { margin: '0 0 12px', fontSize: 13, color: '#C0392B' },
+  melding: { margin: '0 0 12px', fontSize: 13, color: '#065F46' },
+  toetsen: {
+    flexShrink: 0, border: '1.5px solid #F3D2A6', background: '#FFF7ED', color: '#C2410C', borderRadius: 999,
+    padding: '2px 10px', fontSize: 12, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit',
+  },
+  toetsenAan: {
+    flexShrink: 0, border: '1.5px solid #A7F3D0', background: '#ECFDF5', color: '#065F46', borderRadius: 999,
+    padding: '2px 10px', fontSize: 12, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit',
+  },
   lijst: { display: 'flex', flexDirection: 'column' },
   rij: { display: 'flex', alignItems: 'flex-start', gap: 14, padding: '10px 0', borderBottom: '1px solid #EDEBE7' },
   leerjaar: {

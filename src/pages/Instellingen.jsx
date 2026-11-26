@@ -1,7 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../contexts/AuthContext'
-import { useSchoolYear } from '../contexts/SchoolYearContext'
 import AppBar from '../components/AppBar'
 import Icoon from '../components/Icoon'
 import PtaBeheer from '../components/PtaBeheer'
@@ -10,9 +9,9 @@ import ToetsLengtes from '../components/ToetsLengtes'
 import RollenBeheer from '../components/RollenBeheer'
 import KlasschermInstelling from '../components/KlasschermInstelling'
 import ZermeloInstelling from '../components/ZermeloInstelling'
+import SchooljaarBlok from '../components/SchooljaarBlok'
 
 // ─── Tab constants ─────────────────────────────────────────────────────────────
-const TABS = ['School', 'Rollen']
 
 // ─── Vakkenkiezer: vaste lijst van vakafkortingen ─────────────────────────────
 const SUBJECT_LIST = [
@@ -102,10 +101,36 @@ function Section({ title, children }) {
   )
 }
 
+// Lijst met vakanties, studiedagen of toetsweken (naam, van, tot), voor JaarOnderdelen
+function SpecDayList({ list, handlers, saveFn, saving, saved, type }) {
+  return (
+    <>
+      {list.map(row => (
+        <div key={row._key} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr auto', gap: 10, marginBottom: 10, alignItems: 'end' }}>
+          <Field label="Naam">
+            <TextInput value={row.name} onChange={v => handlers.upd(row._key, 'name', v)} placeholder={type === 'vakantie' ? 'Kerstvakantie' : type === 'toetsweek' ? 'Toetsweek 1' : 'Studiedag'} />
+          </Field>
+          <Field label="Van">
+            <TextInput type="date" value={row.date_from ?? ''} onChange={v => handlers.upd(row._key, 'date_from', v)} />
+          </Field>
+          <Field label="Tot">
+            <TextInput type="date" value={row.date_to ?? ''} onChange={v => handlers.upd(row._key, 'date_to', v)} />
+          </Field>
+          <button type="button" onClick={() => handlers.del(row._key)}
+            style={{ background: 'none', border: 'none', color: '#c00', cursor: 'pointer', fontSize: 18, paddingBottom: 2 }}><Icoon naam="prullenbak" /></button>
+        </div>
+      ))}
+      <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
+        <Btn variant="secondary" onClick={handlers.add}>+ Toevoegen</Btn>
+        <Btn onClick={() => saveFn(type)} disabled={saving}>{saving ? 'Opslaan…' : saved ? '✓ Opgeslagen' : 'Opslaan'}</Btn>
+      </div>
+    </>
+  )
+}
+
 // ─── School tab ─────────────────────────────────────────────────────────────────
 function SchoolTab() {
   const { effectiveSchoolId: schoolId, isOrgAdmin } = useAuth()
-  const { schoolYears, activeYear, activeYearId, switchYear, createYear, updateYear } = useSchoolYear()
   // Naam en logo horen bij de organisatie: alleen de schoolbeheerder (en superadmin)
   const canEditOrg = isOrgAdmin
 
@@ -116,53 +141,6 @@ function SchoolTab() {
   const [savingSchool, setSavingSchool]   = useState(false)
   const [savedSchool, setSavedSchool]     = useState(false)
   const fileRef = useRef()
-
-  // Schooljaar form
-  const [yearLabel, setYearLabel] = useState('')
-  const [yearFrom, setYearFrom]   = useState('')
-  const [yearTo, setYearTo]       = useState('')
-  const [savingYear, setSavingYear]   = useState(false)
-  const [savedYear, setSavedYear]     = useState(false)
-
-  // New year form
-  const [showNewYear, setShowNewYear]   = useState(false)
-  const [newLabel, setNewLabel]         = useState('')
-  const [newFrom, setNewFrom]           = useState('')
-  const [newTo, setNewTo]               = useState('')
-  const [creatingYear, setCreatingYear] = useState(false)
-
-  // Periodetypes — "Regulier" (vast) + eigen types die de school zelf aanmaakt
-  const [periodTypes, setPeriodTypes]           = useState([]) // rijen uit school_period_types
-  const [periodSubTab, setPeriodSubTab]         = useState('regulier') // 'regulier' | type.id
-  const [addingPeriodType, setAddingPeriodType] = useState(false)
-  const [newPeriodTypeName, setNewPeriodTypeName] = useState('')
-  const [editingTypeName, setEditingTypeName]   = useState('')
-  const [savingTypeName, setSavingTypeName]     = useState(false)
-  const [savedTypeName, setSavedTypeName]       = useState(false)
-
-  // Periodes per type — key is 'regulier' of het type-id
-  const [periodsByType, setPeriodsByType]       = useState({})
-  const [deletedIdsByType, setDeletedIdsByType] = useState({})
-  const [savingByType, setSavingByType]         = useState({})
-  const [savedByType, setSavedByType]           = useState({})
-
-  // Vakanties
-  const [vakanties, setVakanties]       = useState([])
-  const [deletedVakIds, setDeletedVakIds] = useState([])
-  const [savingVak, setSavingVak]       = useState(false)
-  const [savedVak, setSavedVak]         = useState(false)
-
-  // Studiedagen
-  const [studiedagen, setStudiedagen]   = useState([])
-  const [deletedStuIds, setDeletedStuIds] = useState([])
-  const [savingStu, setSavingStu]       = useState(false)
-  const [savedStu, setSavedStu]         = useState(false)
-
-  // Toetsweken
-  const [toetsweken, setToetsweken]     = useState([])
-  const [deletedTwIds, setDeletedTwIds] = useState([])
-  const [savingTw, setSavingTw]         = useState(false)
-  const [savedTw, setSavedTw]           = useState(false)
 
   // Vakkenkiezer
   const [subjectRows, setSubjectRows]       = useState({}) // code → { id, enabled, is_custom }
@@ -182,21 +160,6 @@ function SchoolTab() {
       })
   }, [schoolId])
 
-  // Load periodetypes (niet schooljaar-gebonden)
-  useEffect(() => {
-    if (!schoolId) return
-    supabase.from('school_period_types').select('id, name')
-      .eq('school_id', schoolId).order('created_at')
-      .then(({ data }) => setPeriodTypes(data ?? []))
-  }, [schoolId])
-
-  // Sync het naam-veld van het geselecteerde periodetype
-  useEffect(() => {
-    if (periodSubTab === 'regulier') { setEditingTypeName(''); return }
-    const t = periodTypes.find(t => t.id === periodSubTab)
-    setEditingTypeName(t?.name ?? '')
-  }, [periodSubTab, periodTypes])
-
   // Load vakkenkiezer (niet schooljaar-gebonden)
   useEffect(() => {
     if (!schoolId) return
@@ -209,33 +172,6 @@ function SchoolTab() {
       })
   }, [schoolId])
 
-  // Sync year form when activeYear changes
-  useEffect(() => {
-    if (activeYear) {
-      setYearLabel(activeYear.label ?? '')
-      setYearFrom(activeYear.year_from ?? '')
-      setYearTo(activeYear.year_to ?? '')
-    } else { setYearLabel(''); setYearFrom(''); setYearTo('') }
-  }, [activeYear])
-
-  // Load year-scoped data
-  useEffect(() => {
-    if (!schoolId || !activeYearId) {
-      setPeriodsByType({})
-      setVakanties([]); setStudiedagen([]); setToetsweken([])
-      return
-    }
-    loadPeriods()
-
-    supabase.from('spec_days').select('*')
-      .eq('school_id', schoolId).eq('school_year_id', activeYearId).order('date_from')
-      .then(({ data }) => {
-        const all = data ?? []
-        setVakanties(all.filter(r => r.type === 'vakantie').map(r => ({ ...r, _key: r.id })))
-        setStudiedagen(all.filter(r => r.type === 'studiedag').map(r => ({ ...r, _key: r.id })))
-        setToetsweken(all.filter(r => r.type === 'toetsweek').map(r => ({ ...r, _key: r.id })))
-      })
-  }, [schoolId, activeYearId])
 
   // ── Save handlers ──
 
@@ -248,51 +184,6 @@ function SchoolTab() {
     setLogoFile(null); setLogoPreview(logoUrl)
     setSavingSchool(false); setSavedSchool(true)
     setTimeout(() => setSavedSchool(false), 2000)
-  }
-
-  // Alle periodes van dit schooljaar laden en groeperen per type
-  async function loadPeriods() {
-    const { data } = await supabase.from('school_periods').select('*')
-      .eq('school_id', schoolId).eq('school_year_id', activeYearId).order('date_from')
-    const grouped = {}
-    ;(data ?? []).forEach(r => {
-      const key = r.period_type_id ?? 'regulier'
-      ;(grouped[key] ??= []).push({ ...r, _key: r.id })
-    })
-    setPeriodsByType(grouped)
-  }
-
-  async function addPeriodType() {
-    const name = newPeriodTypeName.trim()
-    if (!name) return
-    const { data, error } = await supabase.from('school_period_types')
-      .insert({ school_id: schoolId, name }).select().single()
-    if (!error && data) {
-      setPeriodTypes(prev => [...prev, data])
-      setPeriodSubTab(data.id)
-      setNewPeriodTypeName(''); setAddingPeriodType(false)
-    }
-  }
-
-  async function saveTypeName() {
-    if (periodSubTab === 'regulier' || !editingTypeName.trim()) return
-    setSavingTypeName(true)
-    const { data, error } = await supabase.from('school_period_types')
-      .update({ name: editingTypeName.trim() }).eq('id', periodSubTab)
-      .select().single()
-    if (!error && data) {
-      setPeriodTypes(prev => prev.map(t => t.id === data.id ? data : t))
-      setSavedTypeName(true); setTimeout(() => setSavedTypeName(false), 2000)
-    }
-    setSavingTypeName(false)
-  }
-
-  async function deletePeriodType(id) {
-    if (!window.confirm('Dit periodetype verwijderen? Alle periodes van dit type gaan ook verloren.')) return
-    await supabase.from('school_period_types').delete().eq('id', id)
-    setPeriodTypes(prev => prev.filter(t => t.id !== id))
-    setPeriodsByType(prev => { const n = { ...prev }; delete n[id]; return n })
-    if (periodSubTab === id) setPeriodSubTab('regulier')
   }
 
   // Vakkenkiezer: toggle aan/uit — bewaart is_custom van bestaande rijen
@@ -331,149 +222,7 @@ function SchoolTab() {
     setSubjectRows(prev => { const next = { ...prev }; delete next[code]; return next })
   }
 
-  async function saveYear() {
-    if (!activeYearId) return
-    setSavingYear(true)
-    try {
-      await updateYear(activeYearId, { label: yearLabel, year_from: yearFrom || null, year_to: yearTo || null })
-      setSavedYear(true); setTimeout(() => setSavedYear(false), 2000)
-    } finally { setSavingYear(false) }
-  }
-
-  async function handleCreateYear() {
-    if (!newLabel) return
-    setCreatingYear(true)
-    try {
-      await createYear(newLabel, newFrom || null, newTo || null)
-      setShowNewYear(false); setNewLabel(''); setNewFrom(''); setNewTo('')
-    } finally { setCreatingYear(false) }
-  }
-
-  // Period CRUD — generiek per type-key ('regulier' of het periodetype-id)
-  function periodHandlersFor(typeKey) {
-    const list    = periodsByType[typeKey] ?? []
-    const delIds  = deletedIdsByType[typeKey] ?? []
-    const saving  = savingByType[typeKey] === true
-    const saved   = savedByType[typeKey] === true
-    return {
-      list, saving, saved,
-      add: () => setPeriodsByType(prev => ({
-        ...prev,
-        [typeKey]: [...(prev[typeKey] ?? []), { _key: `new_${Date.now()}`, name: '', date_from: '', date_to: '' }],
-      })),
-      upd: (key, f, v) => setPeriodsByType(prev => ({
-        ...prev,
-        [typeKey]: (prev[typeKey] ?? []).map(r => r._key === key ? { ...r, [f]: v } : r),
-      })),
-      del: (key) => {
-        const row = list.find(r => r._key === key)
-        if (row?.id) setDeletedIdsByType(prev => ({ ...prev, [typeKey]: [...(prev[typeKey] ?? []), row.id] }))
-        setPeriodsByType(prev => ({ ...prev, [typeKey]: (prev[typeKey] ?? []).filter(r => r._key !== key) }))
-      },
-      save: async () => {
-        setSavingByType(prev => ({ ...prev, [typeKey]: true }))
-        try {
-          for (const id of delIds) {
-            const { error } = await supabase.from('school_periods').delete().eq('id', id)
-            if (error) console.error('Delete period error:', error)
-          }
-          for (const row of list) {
-            if (!row.name) continue
-            const payload = {
-              school_id: schoolId, school_year_id: activeYearId,
-              name: row.name, period_type_id: typeKey === 'regulier' ? null : typeKey,
-              date_from: row.date_from || null, date_to: row.date_to || null,
-            }
-            if (row.id) {
-              const { error } = await supabase.from('school_periods').update(payload).eq('id', row.id)
-              if (error) console.error('Update period error:', error)
-            } else {
-              const { error } = await supabase.from('school_periods').insert(payload)
-              if (error) console.error('Insert period error:', error)
-            }
-          }
-          setDeletedIdsByType(prev => ({ ...prev, [typeKey]: [] }))
-          await loadPeriods()
-          setSavedByType(prev => ({ ...prev, [typeKey]: true }))
-          setTimeout(() => setSavedByType(prev => ({ ...prev, [typeKey]: false })), 2000)
-        } finally {
-          setSavingByType(prev => ({ ...prev, [typeKey]: false }))
-        }
-      },
-    }
-  }
-
-  // Spec day CRUD (reusable for vakanties + studiedagen)
-  function makeSpecHandlers(list, setList, delIds, setDelIds, setSaving, setSaved) {
-    return {
-      add: () => setList(l => [...l, { _key: `new_${Date.now()}`, name: '', date_from: '', date_to: '' }]),
-      upd: (key, f, v) => setList(l => l.map(r => r._key === key ? { ...r, [f]: v } : r)),
-      del: (key) => {
-        const row = list.find(r => r._key === key)
-        if (row?.id) setDelIds(d => [...d, row.id])
-        setList(l => l.filter(r => r._key !== key))
-      },
-      save: async (type) => {
-        setSaving(true)
-        let mislukt = false
-        for (const id of delIds) {
-          const { error } = await supabase.from('spec_days').delete().eq('id', id)
-          if (error) mislukt = true
-        }
-        for (const row of list) {
-          if (!row.name) continue
-          const payload = { school_id: schoolId, school_year_id: activeYearId, type, name: row.name, date_from: row.date_from || null, date_to: row.date_to || null }
-          const { error } = row.id
-            ? await supabase.from('spec_days').update(payload).eq('id', row.id)
-            : await supabase.from('spec_days').insert(payload)
-          if (error) mislukt = true
-        }
-        // Niet opgeslagen: de ingevulde regels blijven staan in plaats van te verdwijnen
-        if (mislukt) {
-          setSaving(false)
-          alert('Opslaan is niet gelukt. Mogelijk heb je hier geen rechten voor. Probeer het opnieuw.')
-          return
-        }
-        setDelIds([])
-        const { data } = await supabase.from('spec_days').select('*')
-          .eq('school_id', schoolId).eq('school_year_id', activeYearId).eq('type', type).order('date_from')
-        setList((data ?? []).map(r => ({ ...r, _key: r.id })))
-        setSaving(false); setSaved(true); setTimeout(() => setSaved(false), 2000)
-      },
-    }
-  }
-
-  const vakH = makeSpecHandlers(vakanties, setVakanties, deletedVakIds, setDeletedVakIds, setSavingVak, setSavedVak)
-  const stuH = makeSpecHandlers(studiedagen, setStudiedagen, deletedStuIds, setDeletedStuIds, setSavingStu, setSavedStu)
-  const twH  = makeSpecHandlers(toetsweken, setToetsweken, deletedTwIds, setDeletedTwIds, setSavingTw, setSavedTw)
-
   // ── Render ──
-
-  function SpecDayList({ list, handlers, saveFn, saving, saved, type }) {
-    return (
-      <>
-        {list.map(row => (
-          <div key={row._key} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr auto', gap: 10, marginBottom: 10, alignItems: 'end' }}>
-            <Field label="Naam">
-              <TextInput value={row.name} onChange={v => handlers.upd(row._key, 'name', v)} placeholder={type === 'vakantie' ? 'Kerstvakantie' : type === 'toetsweek' ? 'Toetsweek 1' : 'Studiedag'} />
-            </Field>
-            <Field label="Van">
-              <TextInput type="date" value={row.date_from ?? ''} onChange={v => handlers.upd(row._key, 'date_from', v)} />
-            </Field>
-            <Field label="Tot">
-              <TextInput type="date" value={row.date_to ?? ''} onChange={v => handlers.upd(row._key, 'date_to', v)} />
-            </Field>
-            <button type="button" onClick={() => handlers.del(row._key)}
-              style={{ background: 'none', border: 'none', color: '#c00', cursor: 'pointer', fontSize: 18, paddingBottom: 2 }}><Icoon naam="prullenbak" /></button>
-          </div>
-        ))}
-        <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
-          <Btn variant="secondary" onClick={handlers.add}>+ Toevoegen</Btn>
-          <Btn onClick={() => saveFn(type)} disabled={saving}>{saving ? 'Opslaan…' : saved ? '✓ Opgeslagen' : 'Opslaan'}</Btn>
-        </div>
-      </>
-    )
-  }
 
   return (
     <div>
@@ -626,72 +375,237 @@ function SchoolTab() {
         <KlasschermInstelling />
       </Section>
 
-      <Section title="Zermelo">
-        <ZermeloInstelling />
-      </Section>
-
-      <Section title="Schooljaar">
-        <div style={{ display: 'flex', gap: 10, alignItems: 'flex-end', flexWrap: 'wrap', marginBottom: 18 }}>
-          <div style={{ flex: 1, minWidth: 180 }}>
-            <label style={{ display: 'block', fontSize: 13, fontWeight: 600, color: '#555', marginBottom: 5 }}>Actief schooljaar</label>
-            <select
-              value={activeYearId ?? ''}
-              onChange={e => switchYear(e.target.value)}
-              style={{
-                width: '100%', padding: '9px 12px', border: '1.5px solid #E7E4DE',
-                borderRadius: 8, fontSize: 14, fontFamily: 'inherit', background: '#F7F6F3',
-              }}
-            >
-              {schoolYears.length === 0 && <option value="">— geen schooljaar —</option>}
-              {schoolYears.map(y => <option key={y.id} value={y.id}>{y.label}</option>)}
-            </select>
-          </div>
-          <Btn variant="ghost" onClick={() => setShowNewYear(v => !v)}>+ Nieuw schooljaar</Btn>
-        </div>
-
-        {showNewYear && (
-          <div style={{ background: '#F7F6F3', border: '1.5px solid #E7E4DE', borderRadius: 10, padding: '16px 18px', marginBottom: 18 }}>
-            <p style={{ margin: '0 0 12px', fontWeight: 700, fontSize: 14 }}>Nieuw schooljaar aanmaken</p>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10, marginBottom: 12 }}>
-              <Field label="Label (bijv. 2026/2027)">
-                <TextInput value={newLabel} onChange={setNewLabel} placeholder="2026/2027" />
-              </Field>
-              <Field label="Startdatum">
-                <TextInput type="date" value={newFrom} onChange={setNewFrom} />
-              </Field>
-              <Field label="Einddatum">
-                <TextInput type="date" value={newTo} onChange={setNewTo} />
-              </Field>
-            </div>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <Btn onClick={handleCreateYear} disabled={!newLabel || creatingYear}>{creatingYear ? 'Aanmaken…' : 'Aanmaken'}</Btn>
-              <Btn variant="secondary" onClick={() => setShowNewYear(false)}>Annuleren</Btn>
-            </div>
-          </div>
-        )}
-
-        {activeYear && (
-          <>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 12 }}>
-              <Field label="Label">
-                <TextInput value={yearLabel} onChange={setYearLabel} placeholder="2025/2026" />
-              </Field>
-              <Field label="Startdatum">
-                <TextInput type="date" value={yearFrom} onChange={setYearFrom} />
-              </Field>
-              <Field label="Einddatum">
-                <TextInput type="date" value={yearTo} onChange={setYearTo} />
-              </Field>
-            </div>
-            <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
-              <Btn onClick={saveYear} disabled={savingYear}>{savingYear ? 'Opslaan…' : savedYear ? '✓ Opgeslagen' : 'Opslaan'}</Btn>
-            </div>
-          </>
-        )}
-      </Section>
-
       {/* ── Schoolperiodes ── */}
-      {activeYearId && (() => {
+      {/* ── Toetsen: de toetslengtes voor het toetsvenster in de planner ── */}
+      <Section title="Toetsen">
+        <ToetsLengtes schoolId={schoolId} />
+      </Section>
+    </div>
+  )
+}
+
+// ─── Onderdelen van één schooljaar ──────────────────────────────────────────────
+// Periodes (per periodetype), vakanties, studiedagen en toetsweken van het
+// schooljaar yearId. Staat in het venster "Schooljaar bewerken" (potloodje).
+export function JaarOnderdelen({ yearId, alleenBekijken = false, toon }) {
+  const { effectiveSchoolId: schoolId } = useAuth()
+  // toon: 'periodes' | 'vakanties' | 'studiedagen' | 'toetsweken' (leeg = alles)
+  const toonDeel = (d) => !toon || toon === d
+
+  // Periodetypes — "Regulier" (vast) + eigen types die de school zelf aanmaakt
+  const [periodTypes, setPeriodTypes]           = useState([]) // rijen uit school_period_types
+  const [periodSubTab, setPeriodSubTab]         = useState('regulier') // 'regulier' | type.id
+  const [addingPeriodType, setAddingPeriodType] = useState(false)
+  const [newPeriodTypeName, setNewPeriodTypeName] = useState('')
+  const [editingTypeName, setEditingTypeName]   = useState('')
+  const [savingTypeName, setSavingTypeName]     = useState(false)
+  const [savedTypeName, setSavedTypeName]       = useState(false)
+
+  // Periodes per type — key is 'regulier' of het type-id
+  const [periodsByType, setPeriodsByType]       = useState({})
+  const [deletedIdsByType, setDeletedIdsByType] = useState({})
+  const [savingByType, setSavingByType]         = useState({})
+  const [savedByType, setSavedByType]           = useState({})
+
+  // Vakanties
+  const [vakanties, setVakanties]       = useState([])
+  const [deletedVakIds, setDeletedVakIds] = useState([])
+  const [savingVak, setSavingVak]       = useState(false)
+  const [savedVak, setSavedVak]         = useState(false)
+
+  // Studiedagen
+  const [studiedagen, setStudiedagen]   = useState([])
+  const [deletedStuIds, setDeletedStuIds] = useState([])
+  const [savingStu, setSavingStu]       = useState(false)
+  const [savedStu, setSavedStu]         = useState(false)
+
+  // Toetsweken
+  const [toetsweken, setToetsweken]     = useState([])
+  const [deletedTwIds, setDeletedTwIds] = useState([])
+  const [savingTw, setSavingTw]         = useState(false)
+  const [savedTw, setSavedTw]           = useState(false)
+
+  // Load periodetypes (niet schooljaar-gebonden)
+  useEffect(() => {
+    if (!schoolId) return
+    supabase.from('school_period_types').select('id, name')
+      .eq('school_id', schoolId).order('created_at')
+      .then(({ data }) => setPeriodTypes(data ?? []))
+  }, [schoolId])
+
+  // Sync het naam-veld van het geselecteerde periodetype
+  useEffect(() => {
+    if (periodSubTab === 'regulier') { setEditingTypeName(''); return }
+    const t = periodTypes.find(t => t.id === periodSubTab)
+    setEditingTypeName(t?.name ?? '')
+  }, [periodSubTab, periodTypes])
+
+  // Load year-scoped data
+  useEffect(() => {
+    if (!schoolId || !yearId) {
+      setPeriodsByType({})
+      setVakanties([]); setStudiedagen([]); setToetsweken([])
+      return
+    }
+    loadPeriods()
+
+    supabase.from('spec_days').select('*')
+      .eq('school_id', schoolId).eq('school_year_id', yearId).order('date_from')
+      .then(({ data }) => {
+        const all = data ?? []
+        setVakanties(all.filter(r => r.type === 'vakantie').map(r => ({ ...r, _key: r.id })))
+        setStudiedagen(all.filter(r => r.type === 'studiedag').map(r => ({ ...r, _key: r.id })))
+        setToetsweken(all.filter(r => r.type === 'toetsweek').map(r => ({ ...r, _key: r.id })))
+      })
+  }, [schoolId, yearId])
+
+  // Alle periodes van dit schooljaar laden en groeperen per type
+  async function loadPeriods() {
+    const { data } = await supabase.from('school_periods').select('*')
+      .eq('school_id', schoolId).eq('school_year_id', yearId).order('date_from')
+    const grouped = {}
+    ;(data ?? []).forEach(r => {
+      const key = r.period_type_id ?? 'regulier'
+      ;(grouped[key] ??= []).push({ ...r, _key: r.id })
+    })
+    setPeriodsByType(grouped)
+  }
+
+  async function addPeriodType() {
+    const name = newPeriodTypeName.trim()
+    if (!name) return
+    const { data, error } = await supabase.from('school_period_types')
+      .insert({ school_id: schoolId, name }).select().single()
+    if (!error && data) {
+      setPeriodTypes(prev => [...prev, data])
+      setPeriodSubTab(data.id)
+      setNewPeriodTypeName(''); setAddingPeriodType(false)
+    }
+  }
+
+  async function saveTypeName() {
+    if (periodSubTab === 'regulier' || !editingTypeName.trim()) return
+    setSavingTypeName(true)
+    const { data, error } = await supabase.from('school_period_types')
+      .update({ name: editingTypeName.trim() }).eq('id', periodSubTab)
+      .select().single()
+    if (!error && data) {
+      setPeriodTypes(prev => prev.map(t => t.id === data.id ? data : t))
+      setSavedTypeName(true); setTimeout(() => setSavedTypeName(false), 2000)
+    }
+    setSavingTypeName(false)
+  }
+
+  async function deletePeriodType(id) {
+    if (!window.confirm('Dit periodetype verwijderen? Alle periodes van dit type gaan ook verloren.')) return
+    await supabase.from('school_period_types').delete().eq('id', id)
+    setPeriodTypes(prev => prev.filter(t => t.id !== id))
+    setPeriodsByType(prev => { const n = { ...prev }; delete n[id]; return n })
+    if (periodSubTab === id) setPeriodSubTab('regulier')
+  }
+
+  // Period CRUD — generiek per type-key ('regulier' of het periodetype-id)
+  function periodHandlersFor(typeKey) {
+    const list    = periodsByType[typeKey] ?? []
+    const delIds  = deletedIdsByType[typeKey] ?? []
+    const saving  = savingByType[typeKey] === true
+    const saved   = savedByType[typeKey] === true
+    return {
+      list, saving, saved,
+      add: () => setPeriodsByType(prev => ({
+        ...prev,
+        [typeKey]: [...(prev[typeKey] ?? []), { _key: `new_${Date.now()}`, name: '', date_from: '', date_to: '' }],
+      })),
+      upd: (key, f, v) => setPeriodsByType(prev => ({
+        ...prev,
+        [typeKey]: (prev[typeKey] ?? []).map(r => r._key === key ? { ...r, [f]: v } : r),
+      })),
+      del: (key) => {
+        const row = list.find(r => r._key === key)
+        if (row?.id) setDeletedIdsByType(prev => ({ ...prev, [typeKey]: [...(prev[typeKey] ?? []), row.id] }))
+        setPeriodsByType(prev => ({ ...prev, [typeKey]: (prev[typeKey] ?? []).filter(r => r._key !== key) }))
+      },
+      save: async () => {
+        setSavingByType(prev => ({ ...prev, [typeKey]: true }))
+        try {
+          for (const id of delIds) {
+            const { error } = await supabase.from('school_periods').delete().eq('id', id)
+            if (error) console.error('Delete period error:', error)
+          }
+          for (const row of list) {
+            if (!row.name) continue
+            const payload = {
+              school_id: schoolId, school_year_id: yearId,
+              name: row.name, period_type_id: typeKey === 'regulier' ? null : typeKey,
+              date_from: row.date_from || null, date_to: row.date_to || null,
+            }
+            if (row.id) {
+              const { error } = await supabase.from('school_periods').update(payload).eq('id', row.id)
+              if (error) console.error('Update period error:', error)
+            } else {
+              const { error } = await supabase.from('school_periods').insert(payload)
+              if (error) console.error('Insert period error:', error)
+            }
+          }
+          setDeletedIdsByType(prev => ({ ...prev, [typeKey]: [] }))
+          await loadPeriods()
+          setSavedByType(prev => ({ ...prev, [typeKey]: true }))
+          setTimeout(() => setSavedByType(prev => ({ ...prev, [typeKey]: false })), 2000)
+        } finally {
+          setSavingByType(prev => ({ ...prev, [typeKey]: false }))
+        }
+      },
+    }
+  }
+
+  // Spec day CRUD (reusable for vakanties + studiedagen)
+  function makeSpecHandlers(list, setList, delIds, setDelIds, setSaving, setSaved) {
+    return {
+      add: () => setList(l => [...l, { _key: `new_${Date.now()}`, name: '', date_from: '', date_to: '' }]),
+      upd: (key, f, v) => setList(l => l.map(r => r._key === key ? { ...r, [f]: v } : r)),
+      del: (key) => {
+        const row = list.find(r => r._key === key)
+        if (row?.id) setDelIds(d => [...d, row.id])
+        setList(l => l.filter(r => r._key !== key))
+      },
+      save: async (type) => {
+        setSaving(true)
+        let mislukt = false
+        for (const id of delIds) {
+          const { error } = await supabase.from('spec_days').delete().eq('id', id)
+          if (error) mislukt = true
+        }
+        for (const row of list) {
+          if (!row.name) continue
+          const payload = { school_id: schoolId, school_year_id: yearId, type, name: row.name, date_from: row.date_from || null, date_to: row.date_to || null }
+          const { error } = row.id
+            ? await supabase.from('spec_days').update(payload).eq('id', row.id)
+            : await supabase.from('spec_days').insert(payload)
+          if (error) mislukt = true
+        }
+        // Niet opgeslagen: de ingevulde regels blijven staan in plaats van te verdwijnen
+        if (mislukt) {
+          setSaving(false)
+          alert('Opslaan is niet gelukt. Mogelijk heb je hier geen rechten voor. Probeer het opnieuw.')
+          return
+        }
+        setDelIds([])
+        const { data } = await supabase.from('spec_days').select('*')
+          .eq('school_id', schoolId).eq('school_year_id', yearId).eq('type', type).order('date_from')
+        setList((data ?? []).map(r => ({ ...r, _key: r.id })))
+        setSaving(false); setSaved(true); setTimeout(() => setSaved(false), 2000)
+      },
+    }
+  }
+
+  const vakH = makeSpecHandlers(vakanties, setVakanties, deletedVakIds, setDeletedVakIds, setSavingVak, setSavedVak)
+  const stuH = makeSpecHandlers(studiedagen, setStudiedagen, deletedStuIds, setDeletedStuIds, setSavingStu, setSavedStu)
+  const twH  = makeSpecHandlers(toetsweken, setToetsweken, deletedTwIds, setDeletedTwIds, setSavingTw, setSavedTw)
+
+
+  return (
+    <fieldset disabled={alleenBekijken} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+      {yearId && toonDeel('periodes') && (() => {
         const H = periodHandlersFor(periodSubTab)
         const activeTypeName = periodSubTab === 'regulier'
           ? 'Regulier'
@@ -799,31 +713,27 @@ function SchoolTab() {
       })()}
 
       {/* ── Vakanties ── */}
-      {activeYearId && (
+      {yearId && toonDeel('vakanties') && (
         <Section title="Vakanties">
           <SpecDayList list={vakanties} handlers={vakH} saveFn={vakH.save} saving={savingVak} saved={savedVak} type="vakantie" />
         </Section>
       )}
 
       {/* ── Studiedagen ── */}
-      {activeYearId && (
+      {yearId && toonDeel('studiedagen') && (
         <Section title="Studiedagen">
           <SpecDayList list={studiedagen} handlers={stuH} saveFn={stuH.save} saving={savingStu} saved={savedStu} type="studiedag" />
         </Section>
       )}
 
       {/* ── Toetsweken: de planner toont de naam op elke dag van de toetsweek ── */}
-      {activeYearId && (
+      {yearId && toonDeel('toetsweken') && (
         <Section title="Toetsweken">
           <SpecDayList list={toetsweken} handlers={twH} saveFn={twH.save} saving={savingTw} saved={savedTw} type="toetsweek" />
         </Section>
       )}
 
-      {/* ── Toetsen: de toetslengtes voor het toetsvenster in de planner ── */}
-      <Section title="Toetsen">
-        <ToetsLengtes schoolId={schoolId} />
-      </Section>
-    </div>
+    </fieldset>
   )
 }
 
@@ -833,36 +743,57 @@ function RollenTab() {
   return <RollenBeheer />
 }
 
+// ─── Zermelo tab ──────────────────────────────────────────────────────────────
+// Koppeling met Zermelo: token, gekozen docenten (met e-mailadres) en vertalingen.
+function ZermeloTab() {
+  return (
+    <Section title="Zermelo">
+      <ZermeloInstelling />
+    </Section>
+  )
+}
+
 export default function Instellingen() {
-  const [activeTab, setActiveTab] = useState(0)
+  const [activeTab, setActiveTab] = useState('school')
   const { userRole } = useAuth()
   const magRollen = ['admin', 'superadmin'].includes(userRole?.role)
-  const tabs = magRollen ? TABS : TABS.slice(0, 1)
+  // Rollen alleen voor de beheerder; School en Zermelo voor iedereen met het recht Instellingen
+  const tabs = [
+    { key: 'school', label: 'School' },
+    magRollen && { key: 'rollen', label: 'Rollen' },
+    { key: 'zermelo', label: 'Zermelo' },
+  ].filter(Boolean)
 
   return (
     <div style={{ minHeight: '100vh', background: '#F7F6F3', fontFamily: "'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif" }}>
       <AppBar product="plan_it" backTo="/" />
+
+      {/* Schooljaar: groot bovenaan, boven de tabbladen */}
+      <div style={{ maxWidth: 820, margin: '0 auto', padding: '24px 24px 0' }}>
+        <SchooljaarBlok onderdelen={(jaar, deel) => <JaarOnderdelen key={`${jaar.id}|${deel}`} yearId={jaar.id} alleenBekijken={!!jaar.afgesloten} toon={deel} />} />
+      </div>
 
       {/* Tab bar */}
       <div style={{
         background: '#fff', borderBottom: '1.5px solid #E7E4DE',
         display: 'flex', padding: '0 24px',
       }}>
-        {tabs.map((tab, i) => (
-          <button key={tab} type="button" onClick={() => setActiveTab(i)} style={{
+        {tabs.map(tab => (
+          <button key={tab.key} type="button" onClick={() => setActiveTab(tab.key)} aria-current={activeTab === tab.key ? 'page' : undefined} style={{
             padding: '14px 20px', border: 'none', background: 'none',
             fontFamily: 'inherit', fontSize: 14, fontWeight: 600, cursor: 'pointer',
-            color: activeTab === i ? '#2D82B5' : '#777',
-            borderBottom: activeTab === i ? '2.5px solid #2D82B5' : '2.5px solid transparent',
+            color: activeTab === tab.key ? '#2D82B5' : '#777',
+            borderBottom: activeTab === tab.key ? '2.5px solid #2D82B5' : '2.5px solid transparent',
             transition: 'color .15s',
-          }}>{tab}</button>
+          }}>{tab.label}</button>
         ))}
       </div>
 
       {/* Tab content */}
       <div style={{ maxWidth: 820, margin: '0 auto', padding: '28px 24px' }}>
-        {activeTab === 0 && <SchoolTab />}
-        {activeTab === 1 && magRollen && <RollenTab />}
+        {activeTab === 'school' && <SchoolTab />}
+        {activeTab === 'rollen' && magRollen && <RollenTab />}
+        {activeTab === 'zermelo' && <ZermeloTab />}
       </div>
     </div>
   )

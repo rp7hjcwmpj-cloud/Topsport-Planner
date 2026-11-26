@@ -26,7 +26,7 @@ const LEEG_FORM = { voornaam: '', achternaam: '', email: '', vak: '', kind: '' }
  * betekent ook in de database dicht. De beheerder heeft altijd alle rechten.
  */
 export default function RollenBeheer() {
-  const { effectiveSchoolId: schoolId } = useAuth()
+  const { effectiveSchoolId: schoolId, user } = useAuth()
 
   const [functies, setFuncties]   = useState([])
   const [leden, setLeden]         = useState([])
@@ -62,6 +62,7 @@ export default function RollenBeheer() {
   useEffect(() => { if (schoolId) laad() }, [schoolId])
 
   const medewerkerFuncties = functies.filter(f => f.basis_rol !== 'ouder')
+  const beheerders = leden.filter(l => l.role === 'admin')
   const ouderFunctie = functies.find(f => f.basis_rol === 'ouder')
   const ledenVan = (f) => leden.filter(l => l.functie_id === f.id)
   const rechtenGroepen = useMemo(() => {
@@ -130,7 +131,7 @@ export default function RollenBeheer() {
     const { data, error } = await supabase.functions.invoke('beheer-rollen', {
       body: {
         action: 'invite', organizationId: schoolId, product: 'plan_it',
-        role: f.basis_rol, functieId: f.id,
+        role: f.basis_rol, functieId: f.basis_rol === 'admin' ? undefined : f.id,
         email: form.email.trim(), naam: naam || undefined,
         subject: form.vak.trim() || undefined,
         studentId: isOuder ? form.kind : undefined,
@@ -219,15 +220,15 @@ export default function RollenBeheer() {
           <input style={S.input} placeholder="Voornaam" value={form.voornaam} onChange={e => setForm(x => ({ ...x, voornaam: e.target.value }))} />
           <input style={S.input} placeholder="Achternaam" value={form.achternaam} onChange={e => setForm(x => ({ ...x, achternaam: e.target.value }))} />
         </div>
-        <input style={S.input} type="email" placeholder="E-mailadres *" value={form.email} onChange={e => setForm(x => ({ ...x, email: e.target.value }))} />
+        <input style={S.inputLos} type="email" placeholder="E-mailadres *" value={form.email} onChange={e => setForm(x => ({ ...x, email: e.target.value }))} />
         {isOuder && (
-          <select style={S.input} value={form.kind} onChange={e => setForm(x => ({ ...x, kind: e.target.value }))} aria-label="Kind">
+          <select style={S.inputLos} value={form.kind} onChange={e => setForm(x => ({ ...x, kind: e.target.value }))} aria-label="Kind">
             <option value="">Kies het kind *</option>
             {leerlingen.map(s => <option key={s.id} value={s.id}>{s.name}{klasTekst(s) ? ` · ${klasTekst(s)}` : ''}</option>)}
           </select>
         )}
         {!isOuder && f.rechten.includes('beschikbaarheid') && (
-          <input style={S.input} placeholder="Vak (optioneel)" value={form.vak} onChange={e => setForm(x => ({ ...x, vak: e.target.value }))} />
+          <input style={S.inputLos} placeholder="Vak (optioneel)" value={form.vak} onChange={e => setForm(x => ({ ...x, vak: e.target.value }))} />
         )}
         <div style={S.formKnoppen}>
           <button type="button" style={S.annuleer} onClick={() => { setToevoegenAan(null); setForm(LEEG_FORM) }} disabled={bezig}>Annuleren</button>
@@ -236,6 +237,48 @@ export default function RollenBeheer() {
       </div>
     )
   }
+
+  // ── Beheerders: alle rechten, ook rollen en andere beheerders ──────────────
+  const BEHEER = { id: '__beheerders__', basis_rol: 'admin', naam: 'Beheerder', rechten: [] }
+  const beheerdersKaart = () => (
+    <section style={{ ...S.kaart, ...S.kaartBeheer }}>
+      <div style={S.kaartKop}>
+        <div style={S.titel}>Beheerders<span style={S.aantal}>{beheerders.length}</span></div>
+        <span style={S.klein}>Altijd alle rechten</span>
+      </div>
+      <p style={{ ...S.leeg, marginTop: 0 }}>
+        Een beheerder kan alles in de app, ook rollen en rechten instellen en andere beheerders toevoegen of verwijderen.
+        Heeft iemand al een functie (bijvoorbeeld coach), dan wordt die vervangen door beheerder.
+      </p>
+      {beheerders.map(l => {
+        const zelf = l.user_id === user?.id
+        return (
+          <div key={l.id} style={S.lid}>
+            <div style={{ minWidth: 0 }}>
+              <span style={{ fontWeight: 600, fontSize: 14 }}>{l.naam || l.email || '–'}</span>
+              {l.email && l.naam && <span style={S.mail}>{l.email}</span>}
+              {zelf && <span style={{ ...S.status, ...S.statusActief }}>jij</span>}
+              {!zelf && (
+                <span style={{ ...S.status, ...(l.actief ? S.statusActief : S.statusUit) }}
+                  title={l.actief ? 'Heeft al eens ingelogd' : 'Heeft nog niet ingelogd'}>
+                  {l.actief ? 'actief' : 'nog niet ingelogd'}
+                </span>
+              )}
+            </div>
+            {!zelf && (
+              <button type="button" style={S.icoonBtn} onClick={() => verwijder(l)}
+                title="Beheerdersrol intrekken (deze persoon heeft daarna geen toegang meer)"><Icoon naam="prullenbak" /></button>
+            )}
+          </div>
+        )
+      })}
+      {toevoegenAan === BEHEER.id ? toevoegForm(BEHEER) : (
+        <button type="button" style={S.toevoegen} onClick={() => { setToevoegenAan(BEHEER.id); setForm(LEEG_FORM); setMelding(null) }}>
+          + Beheerder toevoegen
+        </button>
+      )}
+    </section>
+  )
 
   const functieKaart = (f) => {
     const lijst = ledenVan(f)
@@ -303,6 +346,8 @@ export default function RollenBeheer() {
           <button type="button" onClick={() => setMelding(null)} aria-label="Melding sluiten" style={S.meldingSluit}>×</button>
         </div>
       )}
+
+      {beheerdersKaart()}
 
       {medewerkerFuncties.map(functieKaart)}
 
@@ -391,6 +436,12 @@ const S = {
     flex: '1 1 160px', padding: '8px 12px', border: '1.5px solid #E7E4DE', borderRadius: 8, fontSize: 14,
     fontFamily: 'inherit', background: '#fff', boxSizing: 'border-box', minWidth: 0,
   },
+  // Een veld dat los in de kolom staat: geen flex-basis, anders wordt het 160px hoog
+  inputLos: {
+    flex: 'none', padding: '8px 12px', border: '1.5px solid #E7E4DE', borderRadius: 8, fontSize: 14,
+    fontFamily: 'inherit', background: '#fff', boxSizing: 'border-box', width: '100%',
+  },
+  kaartBeheer: { borderColor: '#C7DCEB', background: '#FAFCFE' },
   formKnoppen: { display: 'flex', justifyContent: 'flex-end', gap: 8 },
   annuleer: {
     padding: '7px 14px', borderRadius: 8, border: '1.5px solid #E7E4DE', background: '#fff',
